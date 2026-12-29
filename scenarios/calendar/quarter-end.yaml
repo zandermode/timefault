@@ -1,0 +1,42 @@
+schema_version: "1.0"
+
+scenario:
+  id: quarter-end
+  name: Quarter End Rollover
+  description: >-
+    Crosses from Q1 (March 31) into Q2 (April 1) and verifies the month
+    length changes from 31 to 30 days.
+  category: calendar
+  version: "1.0.0"
+  tags: [quarter-end, calendar, boundary]
+  runtime_requirements: [calendar, wall_clock]
+  timeout: "30s"
+  seed: 6
+
+environment:
+  timezone: UTC
+  start: "2027-03-31T23:59:00Z"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: q1-end
+    assertions:
+      - type: local_time
+        expected: "2027-03-31T23:59:00"
+      - type: days_in_month
+        expected: 31
+      - type: weekday
+        expected: Wednesday
+
+  - id: q2-start
+    after: "2m"
+    assertions:
+      - type: local_time
+        expected: "2027-04-01T00:01:00"
+      - type: days_in_month
+        expected: 30
+      - type: weekday
+        expected: Thursday

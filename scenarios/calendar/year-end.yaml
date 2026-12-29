@@ -1,0 +1,44 @@
+schema_version: "1.0"
+
+scenario:
+  id: year-end
+  name: Year End Rollover
+  description: >-
+    Crosses from December 31, 2027 into January 1, 2028. Covers year
+    increment, leap-year flag of the new year and weekday rollover.
+  category: calendar
+  version: "1.0.0"
+  tags: [year-end, calendar, boundary]
+  runtime_requirements: [calendar, wall_clock]
+  timeout: "30s"
+  seed: 5
+
+environment:
+  timezone: UTC
+  start: "2027-12-31T23:59:30Z"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: old-year
+    assertions:
+      - type: local_time
+        expected: "2027-12-31T23:59:30"
+      - type: weekday
+        expected: Friday
+      - type: is_leap_year
+        expected: false
+
+  - id: new-year
+    after: "1m"
+    assertions:
+      - type: local_time
+        expected: "2028-01-01T00:00:30"
+      - type: weekday
+        expected: Saturday
+      - type: is_leap_year
+        expected: true
+      - type: days_in_month
+        expected: 31

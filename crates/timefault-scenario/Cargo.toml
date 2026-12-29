@@ -1,0 +1,16 @@
+[package]
+name = "timefault-scenario"
+description = "Temporal scenario model, parser, validator and built-in library for TimeFault"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+timefault-core = { path = "../timefault-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+chrono = { workspace = true }
+chrono-tz = { workspace = true }

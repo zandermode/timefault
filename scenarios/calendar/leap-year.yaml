@@ -1,0 +1,46 @@
+schema_version: "1.0"
+
+scenario:
+  id: leap-year
+  name: Leap Year February
+  description: >-
+    Verifies that 2028 is treated as a leap year with 29 days in February and
+    that the day after February 29 is March 1.
+  category: calendar
+  version: "1.0.0"
+  tags: [leap-year, february, calendar]
+  runtime_requirements: [calendar, wall_clock]
+  timeout: "30s"
+  seed: 1
+
+environment:
+  timezone: UTC
+  start: "2028-02-29T12:00:00Z"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: leap-day
+    description: February 29, 2028 exists and is a Tuesday.
+    assertions:
+      - type: is_leap_year
+        expected: true
+      - type: days_in_month
+        expected: 29
+      - type: weekday
+        expected: Tuesday
+      - type: local_time
+        expected: "2028-02-29T12:00:00"
+
+  - id: day-after
+    description: One day later is March 1.
+    after: "24h"
+    assertions:
+      - type: local_time
+        expected: "2028-03-01T12:00:00"
+      - type: days_in_month
+        expected: 31
+      - type: weekday
+        expected: Wednesday

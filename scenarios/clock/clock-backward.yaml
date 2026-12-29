@@ -1,0 +1,51 @@
+schema_version: "1.0"
+
+scenario:
+  id: clock-backward
+  name: Clock Rollback
+  description: >-
+    Rolls the wall clock back two hours. The monotonic clock must keep moving
+    forward and never decrease, even though wall time went backwards.
+  category: clock
+  version: "1.0.0"
+  tags: [rollback, backward, monotonic]
+  runtime_requirements: [wall_clock, wall_clock_rollback, monotonic_clock]
+  timeout: "30s"
+  seed: 15
+
+environment:
+  timezone: UTC
+  start: "2027-06-15T12:00:00Z"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: advance-one-hour
+    after: "1h"
+    assertions:
+      - type: utc_time
+        expected: "2027-06-15T13:00:00Z"
+      - type: monotonic_equals
+        expected: "1h"
+
+  - id: rewind-two-hours
+    wall_clock:
+      action: rewind
+      duration: "2h"
+    assertions:
+      - type: utc_time
+        expected: "2027-06-15T11:00:00Z"
+      - type: monotonic_equals
+        expected: "1h"
+      - type: monotonic_non_decreasing
+
+  - id: keep-going
+    after: "1m"
+    assertions:
+      - type: utc_time
+        expected: "2027-06-15T11:01:00Z"
+      - type: monotonic_equals
+        expected: "1h1m"
+      - type: monotonic_non_decreasing

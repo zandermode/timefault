@@ -1,0 +1,39 @@
+schema_version: "1.0"
+
+scenario:
+  id: february-29
+  name: February 29 Rollover
+  description: >-
+    Crosses midnight from February 28 into February 29 in a leap year. Date
+    libraries that compute "next day" by adding one month, or that normalize
+    to March 1, fail here.
+  category: calendar
+  version: "1.0.0"
+  tags: [leap-year, february-29, boundary]
+  runtime_requirements: [calendar, wall_clock]
+  timeout: "30s"
+  seed: 3
+
+environment:
+  timezone: UTC
+  start: "2028-02-28T23:59:50Z"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: cross-midnight
+    description: Twenty virtual seconds later it is February 29, 2028.
+    after: "20s"
+    assertions:
+      - type: local_time
+        expected: "2028-02-29T00:00:10"
+      - type: weekday
+        expected: Tuesday
+      - type: days_in_month
+        expected: 29
+      - type: is_leap_year
+        expected: true
+      - type: monotonic_equals
+        expected: "20s"

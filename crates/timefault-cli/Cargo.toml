@@ -1,0 +1,26 @@
+[package]
+name = "timefault-cli"
+description = "TimeFault command-line interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "timefault"
+path = "src/main.rs"
+
+[dependencies]
+timefault-core = { path = "../timefault-core" }
+timefault-clock = { path = "../timefault-clock" }
+timefault-scenario = { path = "../timefault-scenario" }
+timefault-runtime = { path = "../timefault-runtime" }
+timefault-runner = { path = "../timefault-runner" }
+timefault-report = { path = "../timefault-report" }
+timefault-replay = { path = "../timefault-replay" }
+timefault-timezone = { path = "../timefault-timezone" }
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }

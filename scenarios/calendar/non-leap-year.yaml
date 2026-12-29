@@ -1,0 +1,48 @@
+schema_version: "1.0"
+
+scenario:
+  id: non-leap-year
+  name: Non-Leap Year February
+  description: >-
+    Verifies that 2027 has 28 days in February and rolls over directly from
+    February 28 to March 1 at midnight.
+  category: calendar
+  version: "1.0.0"
+  tags: [non-leap-year, february, calendar]
+  runtime_requirements: [calendar, wall_clock]
+  timeout: "30s"
+  seed: 2
+
+environment:
+  timezone: UTC
+  start: "2027-02-28T23:59:30Z"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: feb-28
+    description: The last day of February 2027.
+    assertions:
+      - type: is_leap_year
+        expected: false
+      - type: days_in_month
+        expected: 28
+      - type: weekday
+        expected: Sunday
+      - type: local_time
+        expected: "2027-02-28T23:59:30"
+
+  - id: rollover
+    description: Thirty seconds later the date is March 1.
+    after: "30s"
+    assertions:
+      - type: local_time
+        expected: "2027-03-01T00:00:00"
+      - type: days_in_month
+        expected: 31
+      - type: weekday
+        expected: Monday
+      - type: monotonic_equals
+        expected: "30s"

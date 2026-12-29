@@ -1,0 +1,45 @@
+schema_version: "1.0"
+
+scenario:
+  id: nonexistent-local-time
+  name: Nonexistent Local Time (Gap)
+  description: >-
+    Europe/London skips 01:00-01:59 on 2027-03-28. 01:30 local never existed.
+    The scenario checks that the gap is detected and that real time moves the
+    offset from +00:00 to +01:00.
+  category: timezone
+  version: "1.0.0"
+  tags: [dst, gap, nonexistent, europe/london]
+  runtime_requirements: [wall_clock, timezone_database]
+  timeout: "30s"
+  seed: 10
+
+environment:
+  timezone: Europe/London
+  start: "2027-03-28T00:55:00+00:00"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: before-gap
+    assertions:
+      - type: timezone_offset
+        expected: "+00:00"
+      - type: local_time
+        expected: "2027-03-28T00:55:00"
+      - type: local_resolution
+        local: "2027-03-28T01:30:00"
+        expected: nonexistent
+
+  - id: after-gap
+    after: "5m"
+    assertions:
+      - type: timezone_offset
+        expected: "+01:00"
+      - type: local_time
+        expected: "2027-03-28T02:00:00"
+      - type: local_resolution
+        local: "2027-03-28T01:30:00"
+        expected: nonexistent

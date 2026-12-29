@@ -1,0 +1,43 @@
+schema_version: "1.0"
+
+scenario:
+  id: clock-forward
+  name: Clock Jump Forward
+  description: >-
+    Jumps the wall clock two hours into the future instantaneously. The
+    monotonic clock must not move on a jump; only real elapsed time advances
+    both domains.
+  category: clock
+  version: "1.0.0"
+  tags: [jump, forward, wall-clock]
+  runtime_requirements: [wall_clock, monotonic_clock]
+  timeout: "30s"
+  seed: 14
+
+environment:
+  timezone: UTC
+  start: "2027-06-15T12:00:00Z"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: jump
+    wall_clock:
+      action: jump
+      duration: "+2h"
+    assertions:
+      - type: utc_time
+        expected: "2027-06-15T14:00:00Z"
+      - type: monotonic_equals
+        expected: "0s"
+      - type: monotonic_non_decreasing
+
+  - id: elapsed-after-jump
+    after: "1m"
+    assertions:
+      - type: utc_time
+        expected: "2027-06-15T14:01:00Z"
+      - type: monotonic_equals
+        expected: "1m"

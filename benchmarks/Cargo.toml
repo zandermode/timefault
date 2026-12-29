@@ -1,0 +1,19 @@
+[package]
+name = "timefault-benchmarks"
+description = "Micro-benchmarks for the TimeFault virtual clock, timers and scenario engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "timefault-bench"
+path = "src/main.rs"
+
+[dependencies]
+timefault-clock = { path = "../crates/timefault-clock" }
+timefault-scenario = { path = "../crates/timefault-scenario" }
+timefault-scheduler = { path = "../crates/timefault-scheduler" }
+timefault-runner = { path = "../crates/timefault-runner" }
+chrono = { workspace = true }

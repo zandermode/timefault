@@ -1,0 +1,46 @@
+schema_version: "1.0"
+
+scenario:
+  id: ambiguous-local-time
+  name: Ambiguous Local Time (Fold)
+  description: >-
+    Europe/Berlin repeats 02:00-02:59 on 2027-10-31. 02:30 local maps to two
+    UTC instants (00:30Z with +02:00 and 01:30Z with +01:00). Code that maps
+    local time to UTC without resolving the fold is non-deterministic here.
+  category: timezone
+  version: "1.0.0"
+  tags: [dst, fold, ambiguous, europe/berlin]
+  runtime_requirements: [wall_clock, timezone_database]
+  timeout: "30s"
+  seed: 9
+
+environment:
+  timezone: Europe/Berlin
+  start: "2027-10-31T02:30:00+02:00"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: first-occurrence
+    description: The first 02:30 is still CEST (+02:00).
+    assertions:
+      - type: local_time
+        expected: "2027-10-31T02:30:00"
+      - type: timezone_offset
+        expected: "+02:00"
+      - type: local_resolution
+        local: "2027-10-31T02:30:00"
+        expected: ambiguous
+
+  - id: second-occurrence
+    description: One hour of real time later the local time repeats in CET (+01:00).
+    after: "1h"
+    assertions:
+      - type: local_time
+        expected: "2027-10-31T02:30:00"
+      - type: timezone_offset
+        expected: "+01:00"
+      - type: monotonic_equals
+        expected: "1h"

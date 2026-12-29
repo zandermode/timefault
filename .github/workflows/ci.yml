@@ -1,0 +1,150 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  rust:
+    name: Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format check
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test workspace
+        run: cargo test --workspace
+      - name: Build release CLI
+        run: cargo build --release -p timefault-cli
+      - name: CLI smoke test
+        shell: bash
+        run: |
+          BIN=target/release/timefault
+          [ -x "$BIN" ] || BIN=target/release/timefault.exe
+          "$BIN" --version
+          "$BIN" validate scenarios/calendar/leap-year.yaml
+          "$BIN" run --scenario scenarios/calendar/leap-year.yaml --no-store
+          "$BIN" run --scenario scenarios/scheduler/scheduler-retry.yaml --no-store
+      - name: Upload HTML report
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          ./target/release/timefault run --scenario scenarios/calendar/leap-year.yaml
+          ./target/release/timefault report latest --format html --output artifacts/leap-year.html
+          ./target/release/timefault report latest --format junit --output artifacts/leap-year.junit.xml
+          ./target/release/timefault report latest --format json --output artifacts/leap-year.json
+          ./target/release/timefault report latest --format markdown --output artifacts/leap-year.md
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: timefault-reports
+          path: artifacts/
+
+  python:
+    name: Python adapter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --upgrade pip pytest
+      - name: Adapter tests
+        env:
+          PYTHONPATH: adapters/python/timefault-python:adapters/python/pytest-timefault
+        run: python -m pytest adapters/python/tests -p pytest_timefault -q
+      - name: Demo A (leap-year bug must be detected)
+        shell: bash
+        env:
+          PYTHONPATH: adapters/python/timefault-python:adapters/python/pytest-timefault
+        run: |
+          set +e
+          python -m pytest examples/python/leap_year_demo/test_billing.py -p pytest_timefault -q
+          code=$?
+          if [ "$code" -ne 1 ]; then echo "expected demo A to fail with exit 1, got $code"; exit 1; fi
+
+  node:
+    name: Node adapter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Adapter tests
+        working-directory: adapters/node
+        run: npm test
+      - name: Demo B (DST scheduler)
+        run: node --test examples/node/dst_scheduler/scheduler.test.js
+
+  demos:
+    name: Demos via CLI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install --upgrade pip pytest
+      - name: Build CLI
+        run: cargo build --release -p timefault-cli
+      - name: Run demos
+        shell: bash
+        run: |
+          BIN=target/release/timefault
+          export PYTHONPATH="$PWD/adapters/python/timefault-python:$PWD/adapters/python/pytest-timefault"
+          # Demo A: bug detected -> exit 1
+          "$BIN" run --scenario scenarios/calendar/leap-year.yaml --no-store -- \
+            python -m pytest examples/python/leap_year_demo/test_billing.py -p pytest_timefault -q && exit 1
+          [ $? -eq 1 ] || exit 1
+          # Demo B: pass
+          "$BIN" run --scenario scenarios/timezone/dst-spring-forward.yaml --no-store -- \
+            node --test examples/node/dst_scheduler/scheduler.test.js
+          # Demo C: naive token bug detected -> exit 1
+          "$BIN" run --scenario scenarios/security/token-expiration.yaml --no-store -- \
+            python -m pytest examples/python/token_demo/test_token.py -p pytest_timefault -q && exit 1
+          [ $? -eq 1 ] || exit 1
+          # Demo D: pass
+          "$BIN" run --scenario scenarios/system/unix-2038-boundary.yaml --no-store -- \
+            python -m pytest examples/python/y2038_demo/test_y2038.py -p pytest_timefault -q
+          # Demo E: determinism + replay
+          for i in 1 2 3; do
+            "$BIN" run --scenario scenarios/scheduler/scheduler-retry.yaml --no-store --json \
+              | python -c "import sys,json; d=json.load(sys.stdin); print(d['status'], d['event_digest'])"
+          done
+          "$BIN" run --scenario scenarios/scheduler/scheduler-retry.yaml --json > /dev/null
+          "$BIN" replay latest
+
+  schemas:
+    name: JSON schemas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate schema files are JSON
+        run: python -c "import json,glob; [json.load(open(f, encoding='utf-8')) for f in glob.glob('schemas/*.json')]; print('schemas ok')"

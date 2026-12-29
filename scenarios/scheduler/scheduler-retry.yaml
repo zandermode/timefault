@@ -1,0 +1,104 @@
+schema_version: "1.0"
+
+scenario:
+  id: scheduler-retry
+  name: Scheduler Retry, Dedup and DST
+  description: >-
+    Simulates a deterministic scheduler on the virtual timeline. A job that
+    fails twice is retried with a 30s delay and succeeds on the third attempt.
+    A wall-clock rollback must not re-execute an already-handled slot, and a
+    daily 02:00 America/New_York cron job must not be lost on the DST spring
+    forward day (02:00 does not exist, so it fires at the next valid day).
+  category: scheduler
+  version: "1.0.0"
+  tags: [scheduler, retry, dedup, dst]
+  runtime_requirements: [wall_clock, monotonic_clock, scheduler, timezone_database]
+  timeout: "30s"
+  seed: 20
+
+environment:
+  timezone: America/New_York
+  start: "2027-03-14T01:00:00-05:00"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+scheduler:
+  enabled: true
+  jobs:
+    - id: sync
+      description: One-shot sync due after 1h that fails twice before succeeding.
+      schedule:
+        kind: delay
+        delay: "1h"
+      retries: 2
+      retry_delay: "30s"
+      fail_first: 2
+      duration: "5s"
+      timeout: "10s"
+    - id: nightly
+      description: Daily 02:00 New York job that must survive the DST gap.
+      schedule:
+        kind: cron
+        expr: "0 2 * * *"
+        timezone: America/New_York
+      retries: 0
+      expire_after: "1h"
+      duration: "5s"
+
+steps:
+  - id: retries-complete
+    description: >-
+      One hour and two minutes in, the sync job has run three attempts
+      (two failures, one success) and one execution.
+    after: "1h2m"
+    assertions:
+      - type: utc_time
+        expected: "2027-03-14T07:02:00Z"
+      - type: scheduler_executions
+        job: sync
+        expected: 1
+      - type: scheduler_attempts
+        job: sync
+        expected: 3
+      - type: scheduler_no_duplicates
+
+  - id: rollback
+    description: Wall clock rolls back one hour; monotonic time is unaffected.
+    wall_clock:
+      action: rewind
+      duration: "1h"
+    assertions:
+      - type: utc_time
+        expected: "2027-03-14T06:02:00Z"
+      - type: monotonic_equals
+        expected: "1h2m"
+
+  - id: no-duplicate-after-rollback
+    description: >-
+      Wall time reaches 07:02 again. The 07:00 slot was already handled and
+      must not execute twice.
+    after: "1h"
+    assertions:
+      - type: utc_time
+        expected: "2027-03-14T07:02:00Z"
+      - type: scheduler_executions
+        job: sync
+        expected: 1
+      - type: scheduler_no_duplicates
+
+  - id: dst-cron-next-day
+    description: >-
+      Advancing to the next day 02:00 EDT fires the nightly job once. The
+      nonexistent 2027-03-14 02:00 slot was skipped, not duplicated.
+    after: "22h58m"
+    assertions:
+      - type: utc_time
+        expected: "2027-03-15T06:00:00Z"
+      - type: local_time
+        expected: "2027-03-15T02:00:00"
+      - type: scheduler_executions
+        job: nightly
+        expected: 1
+      - type: scheduler_no_duplicates

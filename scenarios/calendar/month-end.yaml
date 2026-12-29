@@ -1,0 +1,46 @@
+schema_version: "1.0"
+
+scenario:
+  id: month-end
+  name: Month End Rollover
+  description: >-
+    Crosses from January 31 to February 1 in a non-leap year. Monthly
+    schedules anchored on day 31 must not silently skip February.
+  category: calendar
+  version: "1.0.0"
+  tags: [month-end, calendar]
+  runtime_requirements: [calendar, wall_clock]
+  timeout: "30s"
+  seed: 4
+
+environment:
+  timezone: UTC
+  start: "2027-01-31T23:59:00Z"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: last-day
+    description: January 31 has 31 days.
+    assertions:
+      - type: days_in_month
+        expected: 31
+      - type: weekday
+        expected: Sunday
+      - type: local_time
+        expected: "2027-01-31T23:59:00"
+
+  - id: first-day
+    description: Two minutes later it is February 1.
+    after: "2m"
+    assertions:
+      - type: local_time
+        expected: "2027-02-01T00:01:00"
+      - type: days_in_month
+        expected: 28
+      - type: weekday
+        expected: Monday
+      - type: monotonic_equals
+        expected: "2m"

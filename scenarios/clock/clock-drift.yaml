@@ -1,0 +1,64 @@
+schema_version: "1.0"
+
+scenario:
+  id: clock-drift
+  name: Clock Drift and Rate
+  description: >-
+    Simulates a clock that drifts 10% slow, then accelerates with a 60x rate
+    while drift is still active (effective rate 59.9x). Verifies scaled
+    elapsed time on both domains.
+  category: clock
+  version: "1.0.0"
+  tags: [drift, rate, acceleration]
+  runtime_requirements: [wall_clock, monotonic_clock, clock_rate]
+  timeout: "30s"
+  seed: 16
+
+environment:
+  timezone: UTC
+  start: "2027-06-15T12:00:00Z"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: set-drift
+    wall_clock:
+      action: drift
+      drift_ppm: -100000
+    assertions:
+      - type: drift_equals
+        drift_ppm: -100000
+      - type: rate_equals
+        expected: 1.0
+
+  - id: drift-tick
+    description: Ten real seconds elapse but only nine virtual seconds pass.
+    wall_clock:
+      action: tick
+      real: "10s"
+    assertions:
+      - type: utc_time
+        expected: "2027-06-15T12:00:09Z"
+      - type: monotonic_equals
+        expected: "9s"
+
+  - id: accelerate
+    wall_clock:
+      action: rate
+      rate: 60.0
+    assertions:
+      - type: rate_equals
+        expected: 60.0
+
+  - id: accelerated-tick
+    description: One real second at 60x rate with -10% drift is 59.9 virtual seconds.
+    wall_clock:
+      action: tick
+      real: "1s"
+    assertions:
+      - type: utc_time
+        expected: "2027-06-15T12:01:08.900Z"
+      - type: monotonic_equals
+        expected: "1m8.9s"

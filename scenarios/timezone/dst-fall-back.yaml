@@ -1,0 +1,49 @@
+schema_version: "1.0"
+
+scenario:
+  id: dst-fall-back
+  name: DST Fall Back
+  description: >-
+    America/New_York repeats 01:00-01:59 on 2027-11-07. The local wall clock
+    reads 01:00 twice with different offsets (-04:00 then -05:00) while the
+    monotonic clock advances by a full hour.
+  category: timezone
+  version: "1.0.0"
+  tags: [dst, fall-back, fold, america/new_york]
+  runtime_requirements: [wall_clock, monotonic_clock, timezone_database]
+  timeout: "30s"
+  seed: 8
+
+environment:
+  timezone: America/New_York
+  start: "2027-11-07T00:55:00-04:00"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: before-fold
+    assertions:
+      - type: timezone_offset
+        expected: "-04:00"
+      - type: local_time
+        expected: "2027-11-07T00:55:00"
+
+  - id: after-fold
+    description: After 65 virtual minutes the same local hour repeats in EST.
+    after: "5m"
+    wall_clock:
+      action: advance
+      duration: "1h"
+    assertions:
+      - type: local_time
+        expected: "2027-11-07T01:00:00"
+      - type: timezone_offset
+        expected: "-05:00"
+      - type: local_resolution
+        local: "2027-11-07T01:30:00"
+        expected: ambiguous
+      - type: monotonic_equals
+        expected: "1h5m"
+      - type: monotonic_non_decreasing

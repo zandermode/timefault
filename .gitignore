@@ -1,0 +1,41 @@
+# Rust
+/target/
+**/*.rs.bk
+**/*.rs.swp
+
+# Node
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.npm/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+build/
+*.egg
+
+# TimeFault local state
+.timefault/
+*.db
+*.sqlite
+
+# Env / secrets
+.env
+.env.*
+*.pem
+credentials.json
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,60 @@
+schema_version: "1.0"
+
+scenario:
+  id: clock-freeze
+  name: Clock Freeze
+  description: >-
+    Freezes the virtual wall clock. Real-time elapse (tick) must not move it
+    while frozen; unfreezing resumes normal progression.
+  category: clock
+  version: "1.0.0"
+  tags: [freeze, wall-clock]
+  runtime_requirements: [wall_clock, monotonic_clock]
+  timeout: "30s"
+  seed: 13
+
+environment:
+  timezone: UTC
+  start: "2027-06-15T12:00:00Z"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: freeze
+    wall_clock:
+      action: freeze
+    assertions:
+      - type: clock_frozen
+        expected: true
+
+  - id: tick-while-frozen
+    after: "1m"
+    wall_clock:
+      action: tick
+      real: "10m"
+    assertions:
+      - type: clock_frozen
+        expected: true
+      - type: utc_time
+        expected: "2027-06-15T12:01:00Z"
+      - type: monotonic_equals
+        expected: "1m"
+
+  - id: unfreeze-and-tick
+    wall_clock:
+      action: unfreeze
+    assertions:
+      - type: clock_frozen
+        expected: false
+
+  - id: tick-after-unfreeze
+    wall_clock:
+      action: tick
+      real: "5s"
+    assertions:
+      - type: utc_time
+        expected: "2027-06-15T12:01:05Z"
+      - type: monotonic_equals
+        expected: "1m5s"

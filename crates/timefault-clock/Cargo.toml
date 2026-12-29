@@ -1,0 +1,14 @@
+[package]
+name = "timefault-clock"
+description = "Virtual wall + monotonic clock engine for TimeFault"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+timefault-core = { path = "../timefault-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }

@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://timefault.dev/schemas/1.0/result.schema.json",
+  "title": "TimeFault Run Record",
+  "description": "The single result protocol produced by every TimeFault run and consumed by reports and replay.",
+  "type": "object",
+  "required": [
+    "schema_version", "run_id", "tool_version", "status", "scenario", "environment",
+    "adapter", "started_at", "duration_ms", "virtual_duration_nanos", "events", "steps",
+    "clock_history", "reproduce_command", "event_digest"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "run_id": { "type": "string", "minLength": 1 },
+    "tool_version": { "type": "string" },
+    "status": { "enum": ["passed", "failed", "unsupported", "error"] },
+    "scenario": {
+      "type": "object",
+      "required": ["id", "name", "category", "version", "tags", "seed"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": ["string", "null"] },
+        "category": { "type": "string" },
+        "version": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "seed": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "required": ["timezone", "start", "monotonic_start_nanos", "tzdata_source", "host_os", "host_arch", "tool_version"],
+      "properties": {
+        "timezone": { "type": "string" },
+        "start": { "type": "string" },
+        "monotonic_start_nanos": { "type": "integer", "minimum": 0 },
+        "tzdata_source": { "type": "string" },
+        "host_os": { "type": "string" },
+        "host_arch": { "type": "string" },
+        "tool_version": { "type": "string" }
+      }
+    },
+    "adapter": {
+      "type": "object",
+      "required": ["id", "version", "status", "required_capabilities", "supported_capabilities", "missing_capabilities", "limitations"],
+      "properties": {
+        "id": { "type": "string" },
+        "version": { "type": "string" },
+        "status": { "enum": ["implemented", "partial", "planned"] },
+        "required_capabilities": { "type": "array", "items": { "type": "string" } },
+        "supported_capabilities": { "type": "array", "items": { "type": "string" } },
+        "missing_capabilities": { "type": "array", "items": { "type": "string" } },
+        "limitations": { "type": "array", "items": { "type": "string" } },
+        "command": { "type": ["string", "null"] }
+      }
+    },
+    "started_at": { "type": "string", "format": "date-time" },
+    "duration_ms": { "type": "integer", "minimum": 0 },
+    "virtual_duration_nanos": { "type": "integer" },
+    "events": { "type": "array", "items": { "$ref": "event.schema.json" } },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["index", "id", "after_nanos", "elapsed_nanos", "wall_before", "wall_after", "monotonic_before_nanos", "monotonic_after_nanos", "assertions", "passed"],
+        "properties": {
+          "index": { "type": "integer", "minimum": 0 },
+          "id": { "type": "string" },
+          "description": { "type": ["string", "null"] },
+          "after_nanos": { "type": "integer" },
+          "elapsed_nanos": { "type": "integer" },
+          "wall_before": { "type": "string", "format": "date-time" },
+          "wall_after": { "type": "string", "format": "date-time" },
+          "monotonic_before_nanos": { "type": "integer", "minimum": 0 },
+          "monotonic_after_nanos": { "type": "integer", "minimum": 0 },
+          "passed": { "type": "boolean" },
+          "assertions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["assertion_type", "passed", "expected", "actual"],
+              "properties": {
+                "assertion_type": { "type": "string" },
+                "passed": { "type": "boolean" },
+                "expected": { "type": "string" },
+                "actual": { "type": "string" },
+                "message": { "type": ["string", "null"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "clock_history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["seq", "kind", "wall_before", "wall_after", "monotonic_before_nanos", "monotonic_after_nanos"],
+        "properties": {
+          "seq": { "type": "integer" },
+          "kind": { "type": "string" },
+          "wall_before": { "type": "string", "format": "date-time" },
+          "wall_after": { "type": "string", "format": "date-time" },
+          "monotonic_before_nanos": { "type": "integer", "minimum": 0 },
+          "monotonic_after_nanos": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "scheduler": {
+      "type": ["object", "null"],
+      "properties": {
+        "summaries": { "type": "object" },
+        "records": { "type": "array" },
+        "duplicate_slots": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "command": {
+      "type": ["object", "null"],
+      "properties": {
+        "program": { "type": "string" },
+        "args": { "type": "array", "items": { "type": "string" } },
+        "exit_code": { "type": ["integer", "null"] },
+        "stdout": { "type": "string" },
+        "stderr": { "type": "string" },
+        "timed_out": { "type": "boolean" },
+        "duration_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "failure_step": { "type": ["string", "null"] },
+    "error": { "type": ["string", "null"] },
+    "reproduce_command": { "type": "string" },
+    "event_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

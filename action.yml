@@ -1,0 +1,36 @@
+name: 'TimeFault'
+description: 'Build the TimeFault CLI from source and add it to PATH for temporal chaos testing.'
+author: 'TimeFault Contributors'
+branding:
+  icon: 'clock'
+  color: 'purple'
+inputs:
+  rust-version:
+    description: 'Rust toolchain version used to build TimeFault'
+    required: false
+    default: 'stable'
+outputs:
+  version:
+    description: 'The installed timefault version'
+    value: ${{ steps.build.outputs.version }}
+runs:
+  using: 'composite'
+  steps:
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: ${{ inputs.rust-version }}
+    - name: Build timefault CLI
+      id: build
+      shell: bash
+      run: |
+        cargo build --release -p timefault-cli
+        BIN_DIR="$GITHUB_WORKSPACE/.timefault-bin"
+        mkdir -p "$BIN_DIR"
+        if [ -x "target/release/timefault" ]; then
+          cp target/release/timefault "$BIN_DIR/timefault"
+        else
+          cp target/release/timefault.exe "$BIN_DIR/timefault.exe"
+        fi
+        echo "$BIN_DIR" >> "$GITHUB_PATH"
+        echo "version=$(target/release/timefault --version 2>/dev/null || target/release/timefault.exe --version)" >> "$GITHUB_OUTPUT"

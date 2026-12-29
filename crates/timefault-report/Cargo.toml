@@ -1,0 +1,18 @@
+[package]
+name = "timefault-report"
+description = "Run store and report renderers (JSON, Markdown, JUnit XML, HTML) for TimeFault"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+timefault-core = { path = "../timefault-core" }
+timefault-runner = { path = "../timefault-runner" }
+timefault-clock = { path = "../timefault-clock" }
+timefault-scheduler = { path = "../timefault-scheduler" }
+timefault-scenario = { path = "../timefault-scenario" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }

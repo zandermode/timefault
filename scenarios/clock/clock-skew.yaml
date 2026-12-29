@@ -1,0 +1,45 @@
+schema_version: "1.0"
+
+scenario:
+  id: clock-skew
+  name: NTP Offset Skew
+  description: >-
+    Simulates an NTP offset correction of +500ms followed by a -500ms
+    correction. Both are instantaneous wall jumps; the monotonic clock is
+    unaffected and never decreases.
+  category: clock
+  version: "1.0.0"
+  tags: [skew, ntp, jump]
+  runtime_requirements: [wall_clock, monotonic_clock]
+  timeout: "30s"
+  seed: 17
+
+environment:
+  timezone: UTC
+  start: "2027-06-15T12:00:00Z"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: positive-offset
+    wall_clock:
+      action: ntp_offset
+      offset: "500ms"
+    assertions:
+      - type: utc_time
+        expected: "2027-06-15T12:00:00.500Z"
+      - type: monotonic_equals
+        expected: "0s"
+
+  - id: negative-offset
+    wall_clock:
+      action: ntp_offset
+      offset: "-500ms"
+    assertions:
+      - type: utc_time
+        expected: "2027-06-15T12:00:00Z"
+      - type: monotonic_equals
+        expected: "0s"
+      - type: monotonic_non_decreasing

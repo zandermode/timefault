@@ -1,0 +1,33 @@
+{
+  "name": "timefault-node",
+  "version": "0.1.0",
+  "description": "TimeFault Node.js adapter: deterministic virtual wall clock, monotonic clock and timers",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "testing",
+    "time",
+    "clock",
+    "fake-timers",
+    "time-travel"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zandermode/timefault.git",
+    "directory": "adapters/node"
+  }
+}

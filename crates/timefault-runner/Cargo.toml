@@ -1,0 +1,21 @@
+[package]
+name = "timefault-runner"
+description = "Scenario execution engine, assertion evaluation and run records for TimeFault"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+timefault-core = { path = "../timefault-core" }
+timefault-clock = { path = "../timefault-clock" }
+timefault-timezone = { path = "../timefault-timezone" }
+timefault-scenario = { path = "../timefault-scenario" }
+timefault-scheduler = { path = "../timefault-scheduler" }
+timefault-runtime = { path = "../timefault-runtime" }
+chrono = { workspace = true }
+chrono-tz = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }

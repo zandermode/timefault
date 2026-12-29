@@ -1,0 +1,43 @@
+schema_version: "1.0"
+
+scenario:
+  id: cross-timezone-date
+  name: Cross Timezone Date
+  description: >-
+    One UTC instant falls on different calendar dates in Tokyo, Los Angeles
+    and UTC. Verifies real IANA offsets (including US DST) rather than fixed
+    offsets.
+  category: timezone
+  version: "1.0.0"
+  tags: [timezone, cross-date, multi-zone]
+  runtime_requirements: [wall_clock, timezone_database, calendar]
+  timeout: "30s"
+  seed: 11
+
+environment:
+  timezone: UTC
+  start: "2027-03-14T23:30:00Z"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: same-instant-different-dates
+    assertions:
+      - type: local_time
+        expected: "2027-03-14T23:30:00"
+      - type: weekday
+        expected: Sunday
+      - type: local_time_is
+        timezone: Asia/Tokyo
+        expected: "2027-03-15T08:30:00"
+      - type: local_time_is
+        timezone: America/Los_Angeles
+        expected: "2027-03-14T16:30:00"
+      - type: timezone_offset
+        timezone: Asia/Tokyo
+        expected: "+09:00"
+      - type: timezone_offset
+        timezone: America/Los_Angeles
+        expected: "-07:00"

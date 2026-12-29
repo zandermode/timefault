@@ -1,0 +1,48 @@
+schema_version: "1.0"
+
+scenario:
+  id: unix-2038-boundary
+  name: Unix 2038 Boundary
+  description: >-
+    Crosses the 32-bit signed Unix timestamp limit (2147483647 at
+    2038-01-19T03:14:07Z). Systems storing time in a signed 32-bit integer
+    overflow one second later. TimeFault only simulates the instant in a
+    virtual clock; the host system clock is never changed.
+  category: system
+  version: "1.0.0"
+  tags: [2038, overflow, unix-timestamp, boundary]
+  runtime_requirements: [wall_clock, monotonic_clock, timestamp_bounds]
+  timeout: "30s"
+  seed: 18
+
+environment:
+  timezone: UTC
+  start: "2038-01-19T03:14:07Z"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: max-int32
+    description: The last representable signed 32-bit timestamp.
+    assertions:
+      - type: unix_timestamp
+        expected: 2147483647
+      - type: unix_timestamp_fits_32_bit_signed
+      - type: local_time
+        expected: "2038-01-19T03:14:07"
+      - type: weekday
+        expected: Tuesday
+
+  - id: overflow
+    description: One second later the timestamp no longer fits in i32.
+    after: "1s"
+    assertions:
+      - type: unix_timestamp
+        expected: 2147483648
+      - type: unix_timestamp_overflows_32_bit_signed
+      - type: local_time
+        expected: "2038-01-19T03:14:08"
+      - type: monotonic_equals
+        expected: "1s"

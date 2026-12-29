@@ -1,0 +1,31 @@
+# Example workflow: run TimeFault scenarios in CI.
+# This template is written for a repository that contains TimeFault (e.g. after
+# checking out this repository). The composite action in the repository root
+# builds the CLI from source and adds it to PATH.
+name: TimeFault
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  temporal-chaos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        id: timefault
+      - name: Validate scenarios
+        run: |
+          timefault validate scenarios/calendar/leap-year.yaml scenarios/timezone/dst-spring-forward.yaml
+      - name: Run scenario with HTML and JUnit reports
+        run: |
+          mkdir -p reports
+          timefault run --scenario scenarios/scheduler/scheduler-retry.yaml
+          timefault report latest --format html --output reports/scheduler-retry.html
+          timefault run --scenario scenarios/calendar/leap-year.yaml
+          timefault report latest --format junit --output reports/leap-year.junit.xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timefault-reports
+          path: reports/

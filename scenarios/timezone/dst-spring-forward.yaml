@@ -1,0 +1,50 @@
+schema_version: "1.0"
+
+scenario:
+  id: dst-spring-forward
+  name: DST Spring Forward
+  description: >-
+    America/New_York skips 02:00-02:59 on 2027-03-14. The UTC offset moves
+    from -05:00 to -04:00 and the local clock jumps from 01:59:59 to 03:00:00.
+  category: timezone
+  version: "1.0.0"
+  tags: [dst, spring-forward, america/new_york]
+  runtime_requirements: [wall_clock, timezone_database, calendar]
+  timeout: "30s"
+  seed: 7
+
+environment:
+  timezone: America/New_York
+  start: "2027-03-14T01:55:00-05:00"
+
+clock:
+  wall_clock: virtual
+  monotonic_clock: virtual
+
+steps:
+  - id: before-transition
+    description: Five minutes before the gap the offset is still EST.
+    assertions:
+      - type: timezone_offset
+        expected: "-05:00"
+      - type: local_time
+        expected: "2027-03-14T01:55:00"
+
+  - id: after-transition
+    description: >-
+      Five minutes of real time later the local time is 03:00 EDT, and ten
+      more virtual minutes land at 03:10 EDT.
+    after: "5m"
+    wall_clock:
+      action: advance
+      duration: "10m"
+    assertions:
+      - type: timezone_offset
+        expected: "-04:00"
+      - type: local_time
+        expected: "2027-03-14T03:10:00"
+      - type: local_resolution
+        local: "2027-03-14T02:30:00"
+        expected: nonexistent
+      - type: monotonic_equals
+        expected: "15m"

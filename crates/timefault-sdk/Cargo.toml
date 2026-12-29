@@ -1,0 +1,15 @@
+[package]
+name = "timefault-sdk"
+description = "Rust adapter SDK: dependency-injected virtual clock and virtual timers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+timefault-core = { path = "../timefault-core" }
+timefault-clock = { path = "../timefault-clock" }
+timefault-scheduler = { path = "../timefault-scheduler" }
+timefault-timezone = { path = "../timefault-timezone" }
+chrono = { workspace = true }
