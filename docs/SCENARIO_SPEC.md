@@ -109,10 +109,25 @@ drift (frozen nodes do not move; their skew decreases).
 | `drift` | `node`, `drift_ppm` | Change the node's persistent drift |
 | `rate` | `node`, `rate` | Change the node's rate multiplier |
 | `freeze` / `unfreeze` | `node` | Stop/resume the node's clock during real-time advances |
+| `partition` | `groups`: list of node-id lists (>= 2 groups) | Split the network: nodes in the same group can exchange messages, nodes in different groups cannot. Every cluster node must appear in exactly one group |
+| `heal` | — | Remove the active partition (all nodes connected again) |
+| `send` | `from`, `to`, optional `delay` (non-negative duration, default `0s`), optional `payload` (string) | Send a message from one node to another |
 
 Cluster actions are virtual and never touch the host clock or NTP. Each action
 is recorded as an event of kind `cluster`; the final node state is stored in
 the run record (`cluster.nodes`) and shown in Markdown/HTML/dashboard reports.
+
+Message delivery model (`send`): the message gets an id, a `sent_at` (true
+time), `sent_wall` (the sender node's wall clock, which may be skewed) and a
+`due_at` (`sent_at + delay`). With `delay: 0s` delivery is attempted
+immediately: delivered when the endpoints are connected, dropped when they are
+in different partition groups. With a positive delay the message is `pending`
+until `due_at` is reached by an `after` advance; at that moment it is delivered
+if the endpoints are connected and dropped otherwise. A dropped message is
+lost — there is no retransmission, reordering or consensus protocol. Messages
+still in flight at the end of the scenario stay `pending`. Final messages are
+stored in `cluster.messages` (status `pending` / `delivered` / `dropped`) and
+active partition groups in `cluster.partitions` (empty after `heal`).
 
 ## Assertions
 
@@ -145,9 +160,12 @@ the run record (`cluster.nodes`) and shown in Markdown/HTML/dashboard reports.
 | `node_skew_at_most` | `node`, `max` (non-negative duration) | Absolute skew of the node <= max |
 | `node_skew_at_least` | `node`, `min` (signed duration) | Signed skew of the node >= min |
 | `cluster_max_skew_at_most` | `max` (non-negative duration) | Absolute skew of every node <= max |
+| `messages_delivered` | `expected` (integer) | Number of cluster messages delivered so far equals expected |
+| `messages_dropped` | `expected` (integer) | Number of cluster messages dropped (blocked by a partition) equals expected |
+| `messages_pending` | `expected` (integer) | Number of cluster messages still in flight equals expected |
 
-Cluster assertions require a top-level `cluster` block and a known node id
-(validated at load time with a JSON-pointer path).
+Cluster and message assertions require a top-level `cluster` block and a known
+node id (validated at load time with a JSON-pointer path).
 
 ## Scheduler simulation
 

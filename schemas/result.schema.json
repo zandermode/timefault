@@ -384,6 +384,81 @@
               }
             }
           }
+        },
+        "messages": {
+          "type": "array",
+          "description": "Simulated messages in send order (partition/heal/send cluster actions).",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "from",
+              "to",
+              "sent_at",
+              "sent_wall",
+              "due_at",
+              "status",
+              "detail"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "payload": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sent_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "sent_wall": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "due_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "delivered_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "delivered",
+                  "dropped"
+                ]
+              },
+              "detail": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "partitions": {
+          "type": "array",
+          "description": "Active partition groups (node ids) at the end of the run; empty when the network is healed.",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       }
     },

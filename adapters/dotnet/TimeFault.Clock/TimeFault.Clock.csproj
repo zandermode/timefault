@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <PackageId>TimeFault.Clock</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Description>TimeFault .NET adapter: deterministic virtual TimeProvider with independent wall and monotonic domains and virtual timers</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/zandermode/timefault</RepositoryUrl>

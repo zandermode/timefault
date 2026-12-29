@@ -1,0 +1,148 @@
+schema_version: "1.0"
+scenario:
+  id: partition-message-loss
+  name: Network partition drops messages between clock-synchronised nodes
+  description: >-
+    Three-node cluster whose clocks agree but whose network is split into
+    {api, cache} and {worker}. Messages inside a group are delivered at their
+    due time; messages across the split are dropped, including messages that
+    were already in flight when the partition began. Healing the network
+    restores delivery.
+  category: distributed
+  version: 1.0.0
+  tags: [distributed, partition, messages, delivery]
+  runtime_requirements:
+    - wall_clock
+    - deterministic_replay
+  timeout: 30s
+  seed: 23
+environment:
+  timezone: UTC
+  start: "2027-01-01T00:00:00Z"
+cluster:
+  nodes:
+    - id: api
+    - id: worker
+    - id: cache
+steps:
+  - id: baseline-sends
+    description: api sends an immediate message to worker; it is delivered at once
+    cluster:
+      action: send
+      from: api
+      to: worker
+      payload: ack-1
+    assertions:
+      - type: messages_delivered
+        expected: 1
+      - type: messages_pending
+        expected: 0
+  - id: queue-delayed-message
+    description: A 2s message from api to cache is in flight until true time advances
+    cluster:
+      action: send
+      from: api
+      to: cache
+      delay: 2s
+      payload: order-1
+    assertions:
+      - type: messages_delivered
+        expected: 1
+      - type: messages_pending
+        expected: 1
+      - type: messages_dropped
+        expected: 0
+  - id: delayed-delivered
+    after: 2s
+    description: After 2s of true time the in-flight message reaches cache
+    assertions:
+      - type: messages_delivered
+        expected: 2
+      - type: messages_pending
+        expected: 0
+      - type: messages_dropped
+        expected: 0
+  - id: partition-network
+    description: Split the cluster into {api, cache} and {worker}
+    cluster:
+      action: partition
+      groups:
+        - [api, cache]
+        - [worker]
+    assertions:
+      - type: messages_delivered
+        expected: 2
+  - id: sends-during-partition
+    description: >-
+      api -> cache stays inside a group and is delivered; api -> worker crosses
+      the split and is dropped; worker -> cache with a 1s delay is in flight
+      and will be dropped when its delivery time arrives
+    cluster:
+      action: send
+      from: api
+      to: cache
+      payload: local-1
+    assertions:
+      - type: messages_delivered
+        expected: 3
+  - id: cross-group-send-dropped
+    description: A message across the partition is dropped immediately
+    cluster:
+      action: send
+      from: api
+      to: worker
+      payload: cross-1
+    assertions:
+      - type: messages_dropped
+        expected: 1
+      - type: messages_delivered
+        expected: 3
+  - id: delayed-cross-group-send
+    description: A delayed message sent across the partition is still in flight until due
+    cluster:
+      action: send
+      from: worker
+      to: cache
+      delay: 1s
+      payload: cross-2
+    assertions:
+      - type: messages_pending
+        expected: 1
+      - type: messages_dropped
+        expected: 1
+  - id: delayed-message-dropped-at-due-time
+    after: 1s
+    description: >-
+      When the delayed message becomes due the endpoints are still partitioned,
+      so it is dropped rather than delivered later
+    assertions:
+      - type: messages_pending
+        expected: 0
+      - type: messages_dropped
+        expected: 2
+      - type: messages_delivered
+        expected: 3
+  - id: heal-network
+    description: Removing the partition restores connectivity between all nodes
+    cluster:
+      action: heal
+    assertions:
+      - type: messages_dropped
+        expected: 2
+  - id: send-after-heal
+    description: A message from api to worker is delivered again after healing
+    cluster:
+      action: send
+      from: api
+      to: worker
+      payload: ack-2
+    assertions:
+      - type: messages_delivered
+        expected: 4
+      - type: messages_dropped
+        expected: 2
+      - type: messages_pending
+        expected: 0
+      - type: node_wall
+        node: api
+        expected: "2027-01-01T00:00:03Z"

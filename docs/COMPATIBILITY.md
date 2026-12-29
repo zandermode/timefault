@@ -44,23 +44,25 @@ signal/kill behaviour are covered by CI on all three platforms.
 | Wall rollback | yes | `rewind_wall`, `set_wall`, negative `jump_wall` |
 | Virtual monotonic clock | yes | `Clock.monotonic()` |
 | Sleep / timers | yes | `Clock.sleep()`; `time.sleep` patched by `install()` / `--timefault-patch` |
-| Transparent patching | yes | pure-Python default (`install(clock, backend="patch")`): `time.time`/`time_ns`/`monotonic`/`monotonic_ns`/`sleep`, `datetime.datetime.now/utcnow/today`, `datetime.date.today`; optional `backend="time-machine"` |
+| Transparent patching | yes | pure-Python default (`install(clock, backend="patch")`): `time.time`/`time_ns`/`monotonic`/`monotonic_ns`/`sleep`, `time.localtime`/`gmtime`/`ctime`/`asctime`/`strftime` (no-argument forms), `time.clock_gettime`/`clock_gettime_ns`, `datetime.datetime.now/utcnow/today`, `datetime.date.today`; optional `backend="time-machine"` |
+| Per-thread clocks | yes | `use_clock(clock)` context manager binds a thread-local clock for the current thread only |
 | asyncio timers | yes | `asyncio.BaseEventLoop.time` patched; `patch_loop(clock, loop)` for loops created before patching |
 | Timezones | yes | stdlib `zoneinfo` |
 | Rate / drift | yes | `set_rate`, `set_drift_ppm`, `tick` |
 | 2038 helpers | yes | `fits_int32`, `overflows_int32` |
 
-Limitations: patching is process-local and not thread-isolated; names bound
-before patching (`from datetime import datetime`) keep the original class;
-`time.timezone`, `time.localtime()`/`gmtime()` without arguments and C
-extensions calling the OS clock directly are not intercepted. Timers fire when
-the virtual clock advances and the event loop runs again.
+Limitations: patching is process-local; other threads see the default clock
+unless they enter `use_clock(clock)`. Names bound before patching
+(`from datetime import datetime`) keep the original class; C extensions calling
+the OS clock directly are not intercepted, and `time.mktime`,
+`time.process_time`, `time.perf_counter`, `time.thread_time` are not patched.
+Timers fire when the virtual clock advances and the event loop runs again.
 
 ### Node.js (`timefault-node`)
 
 | Area | Supported | Notes |
 | --- | --- | --- |
-| `Date` / `Date.now` | yes | patched class; `Date()` without `new` is not supported |
+| `Date` / `Date.now` | yes | patched class wrapped in a Proxy; `Date()` without `new` returns the virtual time string, `new Date(...)` and `instanceof Date` behave normally |
 | `performance.now` | yes | monotonic domain |
 | `process.hrtime` / `.bigint` | yes | monotonic domain |
 | `setTimeout` / `setInterval` / `setImmediate` | yes | virtual timers, exact due instants, `(due, insertion)` ordering |
@@ -87,13 +89,18 @@ the virtual clock advances and the event loop runs again.
 | Wall rollback | yes | `rewindWall`, `setWall`, negative `jumpWall` |
 | Virtual monotonic clock | yes | `monotonicNanos()` never decreases |
 | Timers | yes | `scheduleAfter` / `scheduleEvery` on the monotonic domain |
-| Async timers | no | `CompletableFuture.delayed`, `ScheduledExecutorService` not intercepted |
+| Scheduled executor | yes | `com.timefault.VirtualScheduledExecutorService implements ScheduledExecutorService`: immediate, one-shot, fixed-rate and fixed-delay tasks on the virtual clock, cancellation and shutdown semantics |
+| Async timers | no | `CompletableFuture.delayed` and `Executors.newScheduledThreadPool` not intercepted |
+| JUnit 5 | yes | `com.timefault.junit5.TimeFaultExtension` + `@TimeFaultClock` inject `VirtualClock` / `java.time.Clock` parameters and read `TIMEFAULT_*` env vars |
 | Timezones / calendar | yes | `java.time` with JDK tzdb |
 | Rate / drift / 2038 helpers | yes | `setRate`, `setDriftPpm`, `tick`, `fitsInt32`, `overflowsInt32` |
 | Protocol env | yes | `fromEnvironment` reads `TIMEFAULT_*` |
 
 Limitations: dependency injection only (`Instant.now()`,
-`System.currentTimeMillis()` read the host clock). No JUnit 5 extension yet.
+`System.currentTimeMillis()` and `Thread.sleep` read the host clock).
+`run-tests.sh` downloads the JUnit Platform Console Standalone jar (Maven
+Central) to run the JUnit 5 tests; `pom.xml` declares the JUnit API as a
+provided, optional dependency.
 
 ### Go (`github.com/zandermode/timefault/adapters/go/timefault`)
 
@@ -103,12 +110,15 @@ Limitations: dependency injection only (`Instant.now()`,
 | Wall rollback | yes | `RewindWall`, `SetWall`, negative `JumpWall` |
 | Virtual monotonic clock | yes | `Monotonic()` never decreases |
 | Timers | yes | `ScheduleAfter` / `ScheduleEvery`; callbacks may call clock methods |
-| Async timers | no | `time.After`, `time.NewTimer`, `time.NewTicker` not intercepted |
+| Stdlib-style timers | yes | `Clock.Since`, `Until`, `After`, `NewTimer` (`Stop`/`Reset`), `AfterFunc`, `NewTicker` (`Stop`/`Reset`) driven by the virtual clock |
+| Async timers | no | standard library `time.After`, `time.NewTimer`, `time.NewTicker` not intercepted globally |
 | Timezones / calendar | yes | `time.LoadLocation` and the `time` package |
 | Rate / drift / 2038 helpers | yes | `SetRate`, `SetDriftPpm`, `Tick`, `FitsInt32`, `OverflowsInt32` |
 | Protocol env | yes | `FromEnvironment` reads `TIMEFAULT_*` |
 
-Limitations: dependency injection only (`time.Now()` reads the host clock).
+Limitations: dependency injection only (`time.Now()` and `time.Sleep` read the
+host clock; the standard library `time.After` / `time.NewTimer` /
+`time.NewTicker` are not intercepted — use the `Clock` equivalents).
 
 ### .NET (`TimeFault.VirtualTimeProvider`)
 
@@ -140,7 +150,12 @@ timer.
   the runner always executes steps on the virtual clock; system clock is never
   mutated.
 - Cluster simulation is an in-engine model: nodes are virtual clocks inside
-  one process. Network partitions, message delays and consensus protocols are
-  not modelled, and adapters are not driven per node.
-- The static dashboard export (`timefault dashboard`) reads recorded runs only;
-  it has no live server or run-diff view.
+  one process, and the network is a minimal model (`partition` / `heal` /
+  `send` with per-message delivery delay and drop-on-partition). There is no
+  packet reordering, retransmission, congestion or consensus protocol, and
+  adapters are not driven per node.
+- The dashboard (`timefault dashboard --output <file>` or `--serve`) reads
+  recorded runs only: the static file has no server, and `--serve` is a
+  read-only single-machine HTTP server without authentication or editing.
+- `timefault compare` compares recorded data (events, assertions, clock
+  history, cluster state) without re-executing anything.

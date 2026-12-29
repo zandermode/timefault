@@ -1,6 +1,6 @@
 # Built-in Scenario Library
 
-All 22 scenarios are embedded in the binary (`timefault scenarios list/show`),
+All 23 scenarios are embedded in the binary (`timefault scenarios list/show`),
 shipped as YAML under `scenarios/`, validated by the schema and executed by
 the automated test suite (`crates/timefault-runner/tests/runner_integration.rs`
 asserts each passes and is deterministic across repeated runs).
@@ -29,6 +29,7 @@ asserts each passes and is deterministic across repeated runs).
 | 20 | `scheduler-retry` | scheduler | Delay job fails twice, succeeds on 3rd attempt (30s retry); rollback does not duplicate; DST-gap cron fires next valid day |
 | 21 | `clock-skew-cluster` | distributed | 3-node cluster: worker +5s with +10% drift, cache -3s; skew grows to 65s after 10m; NTP sync steps worker (and then all nodes) to true time without moving monotonic clocks |
 | 22 | `ntp-resync-after-jump` | distributed | replica-a jumps -2s, replica-b drifts +5% to +60s over 20m; NTP sync resynchronises replica-b then the whole cluster to zero skew |
+| 23 | `partition-message-loss` | distributed | 3-node cluster partitioned into {api, cache} and {worker}: immediate and delayed messages inside a group are delivered at their due time, messages across the split (including one already in flight) are dropped, healing restores delivery |
 
 ## Writing your own
 

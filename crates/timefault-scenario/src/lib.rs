@@ -138,6 +138,108 @@ steps:
     }
 
     #[test]
+    fn partition_and_send_actions_are_validated() {
+        let yaml = r#"
+schema_version: "1.0"
+scenario:
+  id: bad-partition
+  name: Bad partition
+  category: distributed
+environment:
+  timezone: UTC
+  start: "2027-01-01T00:00:00Z"
+cluster:
+  nodes:
+    - id: a
+    - id: b
+    - id: c
+steps:
+  - cluster:
+      action: partition
+      groups:
+        - [a, b]
+        - [a]
+    assertions:
+      - type: messages_delivered
+        expected: 0
+  - cluster:
+      action: send
+      from: a
+      to: a
+      delay: "-1s"
+  - cluster:
+      action: partition
+      groups:
+        - [a, b, c]
+  - cluster:
+      action: heal
+    assertions:
+      - type: messages_pending
+        expected: 1
+"#;
+        let doc = parse_scenario(yaml).unwrap();
+        let errs = doc.validate_all();
+        let paths: Vec<_> = errs.iter().filter_map(|e| e.path.clone()).collect();
+        assert!(
+            errs.iter()
+                .any(|e| e.path.as_deref() == Some("/steps/0/cluster/groups")
+                    && e.message.contains("missing")),
+            "{errs:?}"
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.path.as_deref() == Some("/steps/0/cluster/groups/1")),
+            "{errs:?}"
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.path.as_deref() == Some("/steps/1/cluster")),
+            "{errs:?}"
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.path.as_deref() == Some("/steps/1/cluster/delay")),
+            "{errs:?}"
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.path.as_deref() == Some("/steps/2/cluster/groups")),
+            "{errs:?}"
+        );
+        // heal and the message assertions in the last step are valid
+        assert!(!paths.iter().any(|p| p.starts_with("/steps/3")));
+    }
+
+    #[test]
+    fn message_assertions_require_a_cluster() {
+        let yaml = r#"
+schema_version: "1.0"
+scenario:
+  id: no-cluster
+  name: No cluster
+  category: clock
+environment:
+  timezone: UTC
+  start: "2027-01-01T00:00:00Z"
+steps:
+  - assertions:
+      - type: messages_delivered
+        expected: 1
+      - type: messages_dropped
+        expected: 0
+      - type: messages_pending
+        expected: 0
+"#;
+        let doc = parse_scenario(yaml).unwrap();
+        let errs = doc.validate_all();
+        assert_eq!(errs.len(), 3, "{errs:?}");
+        for (i, e) in errs.iter().enumerate() {
+            let expected = format!("/steps/0/assertions/{i}");
+            assert_eq!(e.path.as_deref(), Some(expected.as_str()));
+        }
+    }
+
+    #[test]
     fn unsupported_schema_version_rejected() {
         let yaml = r#"
 schema_version: "2.0"

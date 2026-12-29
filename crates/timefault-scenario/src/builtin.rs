@@ -90,6 +90,11 @@ const BUILTINS: &[BuiltinScenario] = &[
         Distributed,
         "distributed/ntp-resync-after-jump.yaml"
     ),
+    scenario!(
+        "partition-message-loss",
+        Distributed,
+        "distributed/partition-message-loss.yaml"
+    ),
 ];
 
 pub fn builtin_scenarios() -> &'static [BuiltinScenario] {

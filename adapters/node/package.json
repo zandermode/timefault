@@ -1,6 +1,6 @@
 {
   "name": "timefault-node",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "TimeFault Node.js adapter: deterministic virtual wall clock, monotonic clock and timers",
   "type": "module",
   "main": "./src/index.js",

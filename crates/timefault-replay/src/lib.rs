@@ -6,6 +6,13 @@
 //! capture network, filesystem, randomness or other external inputs, so it
 //! must not be advertised as full application-level deterministic replay.
 
+pub mod compare;
+
+pub use compare::{
+    compare_records, AssertionDiff, AssertionDifference, ClockDiff, ClusterDiff, CompareSide,
+    EventDiff, EventDifference, MessageCounts, NodeDiff, RunComparison,
+};
+
 use serde::{Deserialize, Serialize};
 use timefault_core::Result;
 use timefault_report::RunStore;

@@ -192,6 +192,26 @@ pub enum ClusterAction {
     Unfreeze {
         node: String,
     },
+    /// Split the network into groups. Nodes in the same group can exchange
+    /// messages; messages between different groups are dropped. Every
+    /// cluster node must appear in exactly one group.
+    Partition {
+        groups: Vec<Vec<String>>,
+    },
+    /// Remove any active network partition (all nodes can reach each other).
+    Heal,
+    /// Send a message from one node to another. The message is delivered at
+    /// the destination once `delay` (default zero) of true time elapses, if
+    /// the endpoints are connected at that moment; otherwise it is dropped.
+    Send {
+        #[serde(rename = "from")]
+        from: String,
+        to: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        delay: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payload: Option<String>,
+    },
 }
 
 /// Wall-clock fault injection actions.
@@ -336,6 +356,12 @@ pub enum Assertion {
     NodeSkewAtLeast { node: String, min: String },
     /// Absolute skew of every cluster node is at most `max`.
     ClusterMaxSkewAtMost { max: String },
+    /// Number of cluster messages delivered so far.
+    MessagesDelivered { expected: u32 },
+    /// Number of cluster messages dropped (blocked by a partition).
+    MessagesDropped { expected: u32 },
+    /// Number of cluster messages still in flight (not yet due).
+    MessagesPending { expected: u32 },
 }
 
 /// Simulated scheduler configuration (evaluated deterministically on the

@@ -113,12 +113,15 @@ timefault report [latest|<run-id>] [--format json|markdown|junit|html] [--output
 timefault replay <run-id|latest> [--step N] [--from A --to B] [--json]
 timefault runs [--limit 20]
 timefault dashboard [--output timefault-dashboard.html] [--limit 50] [--json]
+timefault dashboard --serve [--host 127.0.0.1] [--port 7878] [--limit 50]
+timefault compare <run-a> <run-b> [--json]
 timefault adapters list | inspect <id> [--json]
 timefault capabilities [--adapter <id>] [--json]
 ```
 
-Exit codes: `0` passed, `1` tests/assertions failed, `2` usage/validation error,
-`3` unsupported capability, `4` timeout, `5` process/I/O/replay-mismatch/internal.
+Exit codes: `0` passed, `1` tests/assertions failed (`compare`: runs differ),
+`2` usage/validation error, `3` unsupported capability, `4` timeout,
+`5` process/I/O/replay-mismatch/internal.
 
 ### Scenario example
 
@@ -215,36 +218,46 @@ Honest notes:
 - **Python** — `timefault_python.Clock` is an explicit virtual clock (dependency
   injection). `install()` / `--timefault-patch` transparently patches
   `time.time`/`time_ns`/`monotonic`/`monotonic_ns`/`sleep`,
-  `datetime.datetime.now/utcnow/today`, `datetime.date.today` and
-  `asyncio.BaseEventLoop.time` in pure Python; `time-machine` is an optional
-  backend. Patching is process-local: names bound before patching, C extensions
-  calling the OS clock and `time.localtime()`/`gmtime()` without arguments are
-  not intercepted. Existing asyncio loops need `patch_loop(clock, loop)`.
-- **Node.js** — `installVirtualClock()` patches global `Date`, `performance.now`,
+  `time.localtime`/`gmtime`/`ctime`/`asctime`/`strftime` (no-argument forms),
+  `time.clock_gettime`/`clock_gettime_ns`, `datetime.datetime.now/utcnow/today`,
+  `datetime.date.today` and `asyncio.BaseEventLoop.time` in pure Python;
+  `time-machine` is an optional backend. Patching is process-local: each thread
+  sees the default clock unless it enters `use_clock(clock)` (thread-local
+  clock override). Names bound before patching, C extensions calling the OS
+  clock and `time.mktime`/`process_time`/`perf_counter`/`thread_time` are not
+  intercepted. Existing asyncio loops need `patch_loop(clock, loop)`.
+- **Node.js** — `installVirtualClock()` patches global `Date` (including
+  `Date()` called without `new` via a Proxy), `performance.now`,
   `process.hrtime`, `setTimeout`, `setInterval`, `setImmediate`.
   `node --import timefault-node/register` additionally redirects
   `node:timers/promises` to the virtual clock (requires Node.js >= 22.15).
-  Native addons, worker threads and `Date()` without `new` are not intercepted.
+  Native addons and worker threads are not intercepted.
 - **Rust** — dependency injection (`timefault_sdk::VClock`, `TimerQueue`);
   `std::time` / `chrono::Utc::now` are not intercepted. `tokio::time` works
   through `tokio_bridge::TokioBridge` behind the `tokio` feature on a paused
   Tokio runtime (requires Tokio `test-util`).
 - **Java** — `com.timefault.VirtualClock extends java.time.Clock` with virtual
-  timers and `fromEnvironment`. Dependency injection only; no JUnit 5 extension
-  yet; `CompletableFuture.delayed` / `ScheduledExecutorService` are not
-  intercepted.
-- **Go** — `Clock` with `Now`/`NowIn`/`ScheduleAfter`/`ScheduleEvery` and
-  `FromEnvironment`. Dependency injection only; `time.After` / `time.NewTimer`
-  / `time.NewTicker` are not intercepted.
+  timers, `VirtualScheduledExecutorService` (a `ScheduledExecutorService` on
+  the virtual clock: immediate, one-shot, fixed-rate, fixed-delay) and
+  `fromEnvironment`. JUnit 5 tests use `com.timefault.junit5.TimeFaultExtension`
+  with `@TimeFaultClock` (injects `VirtualClock` / `java.time.Clock`). Dependency
+  injection only: `Instant.now()`, `System.currentTimeMillis()`,
+  `Thread.sleep` and `CompletableFuture.delayed` are not intercepted.
+- **Go** — `Clock` with `Now`/`NowIn`/`ScheduleAfter`/`ScheduleEvery` plus
+  stdlib-style `Since`/`Until`/`After`/`NewTimer`/`AfterFunc`/`NewTicker` on
+  the virtual clock, and `FromEnvironment`. Dependency injection only:
+  `time.Now()`, `time.Sleep` and the standard library `time.After` /
+  `time.NewTimer` / `time.NewTicker` are not intercepted globally.
 - **.NET** — `TimeFault.VirtualTimeProvider : TimeProvider` with a virtual
   `ITimer`; `TimeProvider`-aware async APIs (`Task.Delay(TimeSpan, TimeProvider)`,
-  `PeriodicTimer`) run on the virtual clock. Dependency injection only;
-  `Task.Delay(int)` and `DateTime.UtcNow` still use the system clock.
+  `PeriodicTimer`, `Task.WaitAsync(TimeSpan, TimeProvider)`) run on the virtual
+  clock. Dependency injection only; `Task.Delay(int)` and `DateTime.UtcNow`
+  still use the system clock.
 
 Run `timefault capabilities` or `timefault adapters inspect python` for the
 machine-readable matrix ([`schemas/capability.schema.json`](schemas/capability.schema.json)).
 
-## Built-in scenarios (22)
+## Built-in scenarios (23)
 
 | Category | Scenarios |
 | --- | --- |
@@ -254,7 +267,7 @@ machine-readable matrix ([`schemas/capability.schema.json`](schemas/capability.s
 | scheduler | `scheduler-retry` |
 | security | `token-expiration` |
 | system | `unix-2038-boundary` |
-| distributed | `clock-skew-cluster`, `ntp-resync-after-jump` |
+| distributed | `clock-skew-cluster`, `ntp-resync-after-jump`, `partition-message-loss` |
 
 Every scenario has YAML under [`scenarios/`](scenarios/), schema validation,
 engine assertions and automated tests (see `crates/timefault-runner/tests/`).
@@ -267,7 +280,7 @@ Details: [docs/SCENARIOS.md](docs/SCENARIOS.md).
 - **JSON** — machine-readable result protocol ([`schemas/result.schema.json`](schemas/result.schema.json))
 - **Markdown** — human-readable summary
 - **JUnit XML** — one testcase per step, failures carry expected/actual and reproduce command
-- **HTML** — self-contained dark-theme report (overview, steps, assertions, scheduler attempts, cluster table, event timeline)
+- **HTML** — self-contained dark-theme report (overview, steps, assertions, scheduler attempts, cluster nodes and messages, event timeline)
 
 Runs are stored in `.timefault/timefault.db` (SQLite, bundled `rusqlite`)
 together with the scenario source so `timefault replay <run-id>` can
@@ -275,13 +288,28 @@ re-execute and compare the event-stream digest. Building with
 `--no-default-features` uses one JSON file per run under `.timefault/runs/`
 instead.
 
-### Static dashboard
+### Dashboard (static export or local server)
 
 `timefault dashboard --output dashboard.html` exports a single self-contained
 HTML file (inline CSS/JS, embedded run JSON, no network requests, no npm
 build) listing recent runs with overview cards, steps and assertions, event
-timeline, clock history, scheduler attempts, cluster node state and command
-output. It is a static export, not a live server.
+timeline, clock history, scheduler attempts, cluster node state, messages and
+command output.
+
+`timefault dashboard --serve [--port 7878]` starts a small HTTP server on
+`127.0.0.1` (standard library only) that regenerates the HTML dashboard from
+the run store on every request: `/` (HTML), `/api/runs` (run summaries as
+JSON), `/api/runs/<id>` (full run record) and `/healthz`. Pass `--port 0` to
+pick a free port; the URL is printed on startup. It is read-only and
+single-machine: no authentication, no editing, no multi-user support.
+
+### Comparing runs
+
+`timefault compare <run-a> <run-b>` compares two recorded runs (run ids,
+`latest`, or exported result JSON files): scenario, status, event-stream digest
+and element-wise event diff, assertion diff, clock history and final cluster
+state (node skew, message counts, partitions). `--json` emits the full diff
+structure. Exit code `0` = identical, `1` = differences found.
 
 ## Demos
 

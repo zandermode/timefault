@@ -88,9 +88,14 @@ Reference implementations:
   instants in `(due, insertion)` order. `node --import timefault-node/register`
   redirects `node:timers/promises` to the virtual clock (Node >= 22.15).
 - `adapters/java` — `com.timefault.VirtualClock extends java.time.Clock` with
-  virtual `scheduleAfter`/`scheduleEvery` timers and `fromEnvironment`.
+  virtual `scheduleAfter`/`scheduleEvery` timers and `fromEnvironment`;
+  `VirtualScheduledExecutorService` implements `ScheduledExecutorService` on
+  the virtual clock; `com.timefault.junit5.TimeFaultExtension` with
+  `@TimeFaultClock` injects `VirtualClock` / `java.time.Clock` into JUnit 5
+  tests (`run-tests.sh` fetches the JUnit Platform Console Standalone jar).
 - `adapters/go` — package `github.com/zandermode/timefault/adapters/go/timefault`:
-  `Clock` with `Now`/`NowIn`/`ScheduleAfter`/`ScheduleEvery` and
+  `Clock` with `Now`/`NowIn`/`ScheduleAfter`/`ScheduleEvery`, stdlib-style
+  `Since`/`Until`/`After`/`NewTimer`/`AfterFunc`/`NewTicker` and
   `FromEnvironment`; callbacks run with the clock lock released.
 - `adapters/dotnet` — `TimeFault.Clock` (`net8.0`): `TimeFault.VirtualTimeProvider
   : TimeProvider` with virtual `ITimer` (`Change`/`Dispose`/`DisposeAsync`) and

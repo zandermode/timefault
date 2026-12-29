@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use timefault_clock::ClockEvent;
 use timefault_core::Capability;
-use timefault_distributed::NodeSnapshot;
+pub use timefault_distributed::{MessageRecord, MessageStatus, NodeSnapshot};
 use timefault_runtime::CommandOutcome;
 use timefault_scheduler::{AttemptRecord, SchedulerSummary};
 
@@ -117,6 +117,12 @@ pub struct SchedulerReport {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClusterReport {
     pub nodes: Vec<NodeSnapshot>,
+    /// Simulated messages in send order.
+    #[serde(default)]
+    pub messages: Vec<MessageRecord>,
+    /// Active partition groups at the end of the run (empty when healed).
+    #[serde(default)]
+    pub partitions: Vec<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

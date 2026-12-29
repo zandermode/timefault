@@ -6,8 +6,50 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.2.0] - 2026-12-29
+
 ### Added
 
+- Python patching of `time.localtime`/`gmtime`/`ctime`/`asctime`/`strftime`
+  (no-argument forms) and `time.clock_gettime`/`clock_gettime_ns`; thread-local
+  clock override via `timefault_python.use_clock(clock)` (25 pytest tests).
+- Node.js `Date()` called without `new` returns the virtual time string via a
+  Proxy wrapper around the patched `Date` class (21 tests).
+- Java `com.timefault.VirtualScheduledExecutorService`: a
+  `ScheduledExecutorService` driven by `VirtualClock` (immediate, one-shot,
+  fixed-rate, fixed-delay tasks, cancellation, shutdown semantics; 11 tests).
+- Java JUnit 5 extension `com.timefault.junit5.TimeFaultExtension` with
+  `@TimeFaultClock` (class or method annotation, `TIMEFAULT_*` fallback,
+  injects `VirtualClock` / `java.time.Clock`; 6 JUnit 5 tests).
+  `adapters/java/run-tests.sh` downloads the JUnit Platform Console Standalone
+  1.10.2 jar from Maven Central and runs the JUnit 5 tests; `pom.xml` declares
+  the JUnit API as a provided, optional dependency.
+- Go stdlib-style virtual timers on `Clock`: `Since`, `Until`, `After`,
+  `NewTimer` (`Stop`/`Reset`), `AfterFunc`, `NewTicker` (`Stop`/`Reset`)
+  (16 tests).
+- .NET tests for `PeriodicTimer` and `Task.WaitAsync(TimeSpan, TimeProvider)`
+  on the virtual clock (13 tests).
+- Distributed network model: cluster actions `partition` (groups),
+  `heal` and `send` (`from`, `to`, optional `delay` and `payload`);
+  `MessageRecord`/`MessageStatus` with `sent_at`, `sent_wall` (sender clock),
+  `due_at`, `delivered_at`; delivery at due time when endpoints are connected,
+  drop when partitioned at send time (zero delay) or at due time (delayed).
+- Assertions `messages_delivered`, `messages_dropped`, `messages_pending`;
+  run record `cluster.messages` and `cluster.partitions`; Markdown, HTML and
+  dashboard rendering of partitions and messages.
+- Built-in scenario `partition-message-loss` (23 built-in scenarios in total).
+- `timefault compare <run-a> <run-b> [--json]` (run ids, `latest` or exported
+  result JSON files): scenario, status, event digest and element-wise event
+  diff, assertion diff, clock history, cluster node skew deltas, message counts
+  and partitions; exit code 0 = identical, 1 = different.
+- `timefault dashboard --serve [--host 127.0.0.1] [--port 7878]`: local
+  read-only HTTP server (standard library `TcpListener`) that regenerates the
+  dashboard HTML per request and exposes `/api/runs`, `/api/runs/<id>` and
+  `/healthz`; `--port 0` picks a free port.
+- JSON Schemas updated for `partition`/`heal`/`send` cluster actions, message
+  assertions, and `cluster.messages`/`cluster.partitions` in the result schema.
 - SQLite-backed run store (bundled `rusqlite`, `.timefault/timefault.db`,
   tables `runs`, `scenario_sources`, `meta`) enabled by default; the previous
   JSON-file store remains available with `--no-default-features`.
@@ -52,7 +94,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 - `timefault-runner` accepts `cluster` in scenarios and passes cluster state
   to assertion evaluation; integration test now checks unsupported
   capabilities through a real missing capability (Java + scheduler).
-- Benchmarks report the dynamic built-in scenario count (22).
+- Benchmarks report the dynamic built-in scenario count (23).
 - CI adds Java, Go and .NET adapter jobs, Tokio feature tests, dashboard
   export and full JSON-Schema validation of scenario files.
 
@@ -92,5 +134,6 @@ adheres to [Semantic Versioning](https://semver.org/).
 - JSON Schemas for scenario, result, event and capability documents.
 - Documentation set (English and Simplified Chinese) and GitHub Actions CI.
 
-[Unreleased]: https://github.com/zandermode/timefault/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/zandermode/timefault/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/zandermode/timefault/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/zandermode/timefault/releases/tag/v0.1.0

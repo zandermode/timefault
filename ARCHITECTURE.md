@@ -14,11 +14,11 @@ clock.
 | `timefault-timezone` | IANA resolution (`Unique` / `Ambiguous` / `Nonexistent`), offsets, calendar helpers (leap years, ISO week, month/quarter ends) |
 | `timefault-scenario` | Scenario model, strict YAML/JSON parser, semantic validator (incl. cluster blocks), duration parser, 5-field cron evaluator, embedded built-in library |
 | `timefault-scheduler` | `TimerQueue` (O(log n) ordered maps, explicit wall/monotonic domain), `VClock` handle, `SchedulerSim` (cron/interval/delay, retry, timeout, expiry, dedup) |
-| `timefault-distributed` | `ClusterSim`: per-node virtual wall/monotonic clocks, true-time reference, skew computation, cluster actions (jump, NTP sync, drift, rate, freeze), node snapshots |
+| `timefault-distributed` | `ClusterSim`: per-node virtual wall/monotonic clocks, true-time reference, skew computation, cluster actions (jump, NTP sync, drift, rate, freeze, partition, heal, send), node snapshots, message records |
 | `timefault-runtime` | Adapter descriptors + honest capability matrices, executable detection, supervised command runner (timeout, env isolation, output capture) |
 | `timefault-runner` | Scenario execution, event log, assertion evaluation, run record (`RunRecord`) |
 | `timefault-report` | Run store (SQLite via bundled `rusqlite` by default; JSON files with `--no-default-features`) + JSON / Markdown / JUnit XML / HTML renderers + static dashboard export |
-| `timefault-replay` | Deterministic replay: re-execute scenario, compare event-stream digest, event window |
+| `timefault-replay` | Deterministic replay: re-execute scenario, compare event-stream digest, event window; `compare_records` diff of two recorded runs |
 | `timefault-sdk` | Rust adapter SDK: `VClock`, `VirtualRuntime`, re-exports; optional `tokio_bridge::TokioBridge` behind feature `tokio` |
 | `timefault-cli` | `timefault` binary (clap) |
 | `benchmarks` | Micro-benchmark binary (not published) |
@@ -99,9 +99,15 @@ clock.
 - `jump` moves one node's wall clock only; `ntp_sync` (per node or all nodes)
   steps wall time to true time and leaves monotonic clocks untouched;
 - skew is `node wall - true time`; the final node snapshot is stored in the
-  run record and rendered in Markdown, HTML and the dashboard.
+  run record and rendered in Markdown, HTML and the dashboard;
+- `partition` assigns every node to a group (messages between groups are
+  blocked), `heal` restores full connectivity, and `send` records a message
+  with a sender wall timestamp, a due true time and a status: `pending` until
+  an `after` advance reaches its due time, then `delivered` if the endpoints
+  are connected or `dropped` if they are partitioned. Messages are stored in
+  `cluster.messages` and final groups in `cluster.partitions`.
 
-The simulation is an engine model only: no sockets, partitions or consensus
+The simulation is an engine model only: no sockets, real packets or consensus
 protocol are involved, and the host clock is never touched.
 
 ## Adapters
@@ -122,13 +128,27 @@ packages with their own test suites:
 
 The engine never imports or executes adapter code implicitly.
 
-## Static dashboard
+## Dashboard
 
 `timefault dashboard --output <file>` loads the most recent runs from the
 store and writes one self-contained HTML file (inline CSS/JS, run records
 embedded as JSON, no network requests). It shows run list, overview, steps and
 assertions, event timeline, clock history, scheduler attempts, cluster state
-and command output.
+(nodes, partitions, messages) and command output.
+
+`timefault dashboard --serve [--host 127.0.0.1] [--port 7878]` runs a
+standard-library `TcpListener` loop that renders the same page from the store
+on every request: `/` (HTML), `/api/runs` (summaries), `/api/runs/<id>` (full
+record), `/healthz`. Responses are `Cache-Control: no-store`; the server is
+read-only and handles one request at a time.
+
+## Comparing runs
+
+`timefault compare <a> <b>` (`timefault_replay::compare_records`) diffs two
+recorded runs without re-executing them: scenario and status, event-stream
+digest plus element-wise event differences, assertion differences keyed by
+step id and index, clock history, and cluster state (node skew deltas, message
+counts, partitions). `--json` emits the `RunComparison` structure.
 
 ## Determinism and replay
 

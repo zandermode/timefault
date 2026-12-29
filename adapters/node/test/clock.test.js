@@ -195,3 +195,33 @@ test("parseRfc3339ToNanos handles fractional and offsets", () => {
 test("loadProtocol returns null without env", () => {
   assert.equal(loadProtocol({}), null);
 });
+
+test("Date() called without new returns the virtual time string", () => {
+  const clock = new VirtualClock({ wall: "2027-03-14T06:30:00Z" });
+  const handle = installVirtualClock(clock);
+  try {
+    const asString = Date();
+    assert.equal(typeof asString, "string");
+    const constructed = new Date();
+    assert.ok(constructed instanceof Date);
+    assert.equal(constructed.toISOString(), "2027-03-14T06:30:00.000Z");
+    assert.equal(asString, constructed.toString());
+    clock.advance(3600_000);
+    assert.equal(Date(), new Date(clock.nowMs()).toString());
+    assert.ok(Date().includes("2027"));
+    // Subclassing the patched Date still works.
+    class SubDate extends Date {}
+    const sub = new SubDate();
+    assert.ok(sub instanceof SubDate);
+    assert.equal(sub.getTime(), clock.nowMs());
+    // Explicit-argument construction is unaffected.
+    assert.equal(new Date(0).toISOString(), "1970-01-01T00:00:00.000Z");
+    assert.equal(Date.parse("2027-03-14T06:30:00Z"), 1805005800000);
+    assert.equal(Date.UTC(2027, 2, 14, 6, 30, 0), 1805005800000);
+    assert.equal(Date.parse(new Date().toISOString()), clock.nowMs());
+  } finally {
+    handle.uninstall();
+  }
+  assert.equal(typeof Date(), "string");
+  assert.ok(Date().includes(String(new Date().getFullYear())));
+});

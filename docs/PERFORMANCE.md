@@ -9,7 +9,7 @@ your hardware.
 cargo run --release -p timefault-benchmarks
 ```
 
-## Measured results (v0.1.0 + follow-up milestone)
+## Measured results (v0.2.0)
 
 Measured on Windows 11 x64 (rustc 1.100.1, release profile). Numbers vary by
 run and hardware; rerun the benchmark binary on your machine.

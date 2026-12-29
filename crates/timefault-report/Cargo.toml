@@ -12,6 +12,7 @@ timefault-core = { path = "../timefault-core" }
 timefault-runner = { path = "../timefault-runner" }
 timefault-clock = { path = "../timefault-clock" }
 timefault-scheduler = { path = "../timefault-scheduler" }
+timefault-distributed = { path = "../timefault-distributed" }
 timefault-scenario = { path = "../timefault-scenario" }
 serde = { workspace = true }
 serde_json = { workspace = true }

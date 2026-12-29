@@ -6,7 +6,7 @@ adapter; Node.js 22.15+ for `node:timers/promises` interception).
 ```js
 import { VirtualClock, installVirtualClock } from 'timefault-node';
 
-const clock = new VirtualClock({ wallTime: Date.parse('2027-03-14T01:00:00-05:00') });
+const clock = new VirtualClock({ wall: '2027-03-14T01:00:00-05:00' });
 const uninstall = installVirtualClock(clock); // patches Date, performance.now, process.hrtime, global timers
 
 setTimeout(() => console.log('fires at virtual due time'), 3_600_000);
@@ -17,18 +17,22 @@ uninstall();
 
 ## API
 
-- `new VirtualClock({ wallTime, monotonicNs })` — `wallTime` is epoch
-  milliseconds (number) or nanoseconds (BigInt); both domains use BigInt ns.
-- `now()` / `wallNanos` / `monotonicNanos` / `monotonic()`
-- `advance(deltaNsOrMs)` — advances wall and monotonic together.
-- `rewindWall(ns)` / `setWall(ns)` / `jumpWall(ns)` — wall only; monotonic
-  never decreases.
-- `advanceMonotonic(ns)`
-- `freeze()` / `unfreeze()` / `setRate(rate)` / `setDriftPpm(ppm)` / `tick(realNs)`
-- `scheduleTimeout(fn, delayMs, args)`, `scheduleInterval(fn, ms)`,
-  `scheduleImmediate(fn)`, `clearTimer(id)`
-- `fitsInt32(ns)` / `overflowsInt32(ns)` — 2038 helpers.
-- `installVirtualClock(clock)` returns an `uninstall()` function.
+- `new VirtualClock({ wall, monotonicStartNs, timezone, seed })` — `wall` is a
+  `Date` or RFC 3339 string; `monotonicStartNs` is a BigInt (default `0n`).
+  `VirtualClock.fromEnvironment()` builds a clock from `TIMEFAULT_*`.
+- `now()` (Date) / `nowMs()` / `time()` (Unix seconds) / `monotonicNs()` /
+  `monotonicMs()` / `hrtime()` / `unixTimestamp()`
+- `advance(ms)` — advances wall and monotonic together (milliseconds).
+- `rewindWall(ms)` / `setWall(Date|string)` / `jumpWall(ms)` — wall only;
+  monotonic never decreases.
+- `advanceMonotonic(ms)`
+- `freeze()` / `unfreeze()` / `setRate(rate)` / `setDriftPpm(ppm)` / `tick(realMs)`
+- `scheduleTimeout(fn, delayMs, ...args)`, `scheduleInterval(fn, ms, ...args)`,
+  `scheduleImmediate(fn, ...args)`, `clearTimer(id)`, `pendingTimers()`
+- `fitsInt32()` / `overflowsInt32()` — 2038 helpers.
+- `installVirtualClock(clock)` returns an `uninstall()` function. The patched
+  `Date` is a Proxy: `new Date(...)` constructs normally, `Date()` without
+  `new` returns the virtual time string, and `instanceof Date` still holds.
 
 ## `node:timers/promises` interception
 
@@ -49,7 +53,7 @@ does), the hook also installs a `VirtualClock` at that wall time so
 import { setTimeout as sleep } from 'node:timers/promises';
 import { VirtualClock, installVirtualClock } from 'timefault-node';
 
-const clock = new VirtualClock({ wallTime: 1_800_000_000_000 });
+const clock = new VirtualClock({ wall: '2027-01-01T00:00:00Z' });
 installVirtualClock(clock);
 const p = sleep(1000, 'done');
 clock.advance(1000);          // resolves the promise at the virtual due instant
@@ -65,7 +69,9 @@ Node.js >= 22.15; on older versions `register.js` throws a clear error.
   and Node.js >= 22.15; it is not active by default.
 - Worker threads, native addons and `process.hrtime` internals in other
   modules are not intercepted.
-- `Date()` called without `new` is not supported (returns a real-time string).
+- `Date()` called without `new` returns the virtual time string through a
+  Proxy wrapper; static helpers (`Date.now`, `Date.parse`, `Date.UTC`) are
+  patched as well.
 - `Intl` uses the host's ICU timezone data.
 
 ## Test

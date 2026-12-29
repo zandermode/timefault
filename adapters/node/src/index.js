@@ -7,10 +7,12 @@
  *
  * Honest scope
  * ------------
- * - Patches global `Date`, `performance.now`, `process.hrtime` and the global
- *   timer functions.
- * - Does NOT intercept `node:timers/promises`, native addons calling the OS
- *   clock directly, or worker threads.
+ * - Patches global `Date` (including `Date()` without `new`), `performance.now`,
+ *   `process.hrtime` and the global timer functions.
+ * - `node --import timefault-node/register` additionally redirects
+ *   `node:timers/promises` to the virtual clock (Node.js >= 22.15).
+ * - Does NOT intercept native addons calling the OS clock directly, or worker
+ *   threads.
  * - All faults are process-local and virtual; the host clock is never changed.
  *
  * Environment protocol (set by `timefault run -- <cmd>`):
@@ -399,7 +401,17 @@ export function installVirtualClock(clock = null, options = {}) {
     Object.defineProperty(FakeDate, "name", { value: "Date" });
     FakeDate.parse = RealDate.parse;
     FakeDate.UTC = RealDate.UTC;
-    globalThis.Date = FakeDate;
+    // Calling Date() without `new` must return a string (per spec), using
+    // the virtual wall clock; `new Date(...)` keeps the FakeDate behaviour.
+    const FakeDateProxy = new Proxy(FakeDate, {
+      apply() {
+        return new RealDate(active.nowMs()).toString();
+      },
+      construct(target, args, newTarget) {
+        return Reflect.construct(target, args, newTarget === FakeDateProxy ? target : newTarget);
+      },
+    });
+    globalThis.Date = FakeDateProxy;
   }
 
   if (patchPerformance && globalThis.performance) {

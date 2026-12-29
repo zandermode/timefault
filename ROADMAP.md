@@ -12,39 +12,38 @@
 - Reports (JSON/Markdown/JUnit/HTML), run store, deterministic replay.
 - CLI, demos, benchmarks, schemas, docs, CI.
 
-## Delivered after v0.1.0 (unreleased)
+## v0.2.0 — Adapter depth and deeper simulation (released 2026-12-29)
 
 - Java (`java.time.Clock`), Go (`Clock`) and .NET (`TimeProvider`) adapters
   with virtual timers and protocol env support.
-- Python pure-Python transparent patching + asyncio loop patching.
-- Node.js `node:timers/promises` interception via an ESM loader hook.
+- Java `VirtualScheduledExecutorService` and JUnit 5 extension
+  (`TimeFaultExtension` + `@TimeFaultClock`).
+- Python pure-Python transparent patching + asyncio loop patching;
+  `time.localtime`/`gmtime`/`ctime`/`asctime`/`strftime` and
+  `clock_gettime` patching; thread-local `use_clock(clock)`.
+- Node.js `node:timers/promises` interception via an ESM loader hook and
+  `Date()` without `new` via a Proxy.
 - `tokio::time` paused-clock bridge behind the `tokio` feature in the Rust SDK.
+- Go stdlib-style `Since`/`Until`/`After`/`NewTimer`/`AfterFunc`/`NewTicker`.
 - Distributed multi-node clock simulation and built-in `distributed`
-  scenarios (`clock-skew-cluster`, `ntp-resync-after-jump`).
+  scenarios (`clock-skew-cluster`, `ntp-resync-after-jump`,
+  `partition-message-loss`); network partitions, message delays and drops.
 - SQLite-backed run store behind the existing `RunStore` abstraction.
-- Static dashboard export (`timefault dashboard`).
+- Static dashboard export (`timefault dashboard`) and local dashboard server
+  (`timefault dashboard --serve`).
+- `timefault compare <run-a> <run-b>` for run diffs.
 
-## v0.2 — Adapter depth
+## Next
 
-- JUnit 5 extension for the Java adapter; Maven/Gradle example project.
 - Optional Python scheduler framework adapter (Celery beat) and Node cron
-  adapter with honest capability entries.
-- Evaluate Go `time.After` / `time.NewTimer` interception.
-- Python `time.localtime()`/`gmtime()` patching where feasible.
-
-## v0.3 — Deeper simulation
-
+  adapter (e.g. node-cron) with honest capability entries.
 - Scenario parameterization (variables, matrix expansion) without code
   execution.
-- Cluster network partitions, message delays and per-node adapter execution.
-- Property-based scenario generation for calendar edge cases.
-
-## v0.4 — Developer experience
-
-- Live/interactive dashboard to browse runs, timelines and diffs from the
-  store.
-- `timefault compare <run-a> <run-b>` for timeline diffs.
-- Published binary releases for Linux, macOS, Windows.
+- Per-node adapter execution for the distributed simulation and a consensus /
+  retransmission model.
+- Full application-level replay capture (network, filesystem, randomness).
+- Richer interactive dashboard (editing, multi-user, history) and published
+  binary releases for Linux, macOS, Windows.
 - Editor schema support (`yaml-language-server` annotations).
 
 ## Later

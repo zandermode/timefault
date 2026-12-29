@@ -461,3 +461,195 @@ fn dashboard_exports_static_html_for_recorded_runs() {
     let v: serde_json::Value = serde_json::from_str(&stdout(&o)).unwrap();
     assert_eq!(v["runs"], 1);
 }
+
+#[test]
+fn compare_identical_and_different_runs() {
+    let dir = TempDir::new("compare");
+    let o = run_in(&dir.path, &["run", "--scenario", "leap-year"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+
+    // Same run against itself: identical, exit code 0.
+    let o = run_in(&dir.path, &["compare", "latest", "latest"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    let text = stdout(&o);
+    assert!(text.contains("Result: IDENTICAL"), "{text}");
+    assert!(text.contains("Event digest: match"), "{text}");
+
+    // Re-running the same scenario produces an identical event stream.
+    let o = run_in(&dir.path, &["run", "--scenario", "leap-year"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    let o = run_in(&dir.path, &["compare", "latest", "latest"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+
+    // A different scenario: different status of comparison, exit code 1.
+    let o = run_in(&dir.path, &["run", "--scenario", "non-leap-year"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    let o = run_in(&dir.path, &["compare", "latest", "latest"]);
+    // Both `latest` point at the same run; compare an explicit pair instead.
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+
+    let o = run_in(&dir.path, &["run", "--scenario", "non-leap-year", "--json"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    let rec: serde_json::Value = serde_json::from_str(&stdout(&o)).unwrap();
+    let id_b = rec["run_id"].as_str().unwrap().to_string();
+    let o = run_in(&dir.path, &["compare", "latest", &id_b, "--json"]);
+    // `latest` is the same run as id_b, so this is identical.
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    let v: serde_json::Value = serde_json::from_str(&stdout(&o)).unwrap();
+    assert_eq!(v["identical"], true);
+
+    // Export a run to a JSON file and compare two different result files.
+    let file_a = dir.path.join("a.json");
+    let file_b = dir.path.join("b.json");
+    let o = run_in(&dir.path, &["run", "--scenario", "leap-year"]);
+    assert_eq!(o.status.code(), Some(0));
+    let o = run_in(
+        &dir.path,
+        &[
+            "report",
+            "latest",
+            "--format",
+            "json",
+            "--output",
+            file_a.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    let o = run_in(
+        &dir.path,
+        &[
+            "report",
+            "latest",
+            "--format",
+            "json",
+            "--output",
+            file_b.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    // Mutate the second result file's expectation to create a difference.
+    let mut b: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file_b).unwrap()).unwrap();
+    b["steps"][0]["assertions"][0]["passed"] = serde_json::json!(false);
+    b["status"] = serde_json::json!("failed");
+    std::fs::write(&file_b, serde_json::to_string_pretty(&b).unwrap()).unwrap();
+
+    let o = run_in(
+        &dir.path,
+        &[
+            "compare",
+            file_a.to_str().unwrap(),
+            file_b.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
+    let text = stdout(&o);
+    assert!(text.contains("Result: DIFFERENT"), "{text}");
+    assert!(text.contains("status passed -> failed"), "{text}");
+    assert!(text.contains("Assertions:"), "{text}");
+
+    let o = run_in(
+        &dir.path,
+        &[
+            "compare",
+            "--json",
+            file_a.to_str().unwrap(),
+            file_b.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(o.status.code(), Some(1));
+    let v: serde_json::Value = serde_json::from_str(&stdout(&o)).unwrap();
+    assert_eq!(v["identical"], false);
+    assert_eq!(v["status_changed"], true);
+    assert_eq!(v["same_scenario"], true);
+    assert!(!v["assertions"]["differences"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+}
+
+fn http_get(addr: &str, path: &str) -> (String, String) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(addr).expect("connect to dashboard server");
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    stream.write_all(req.as_bytes()).unwrap();
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).unwrap();
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let (head, body) = text
+        .split_once("\r\n\r\n")
+        .map(|(h, b)| (h.to_string(), b.to_string()))
+        .unwrap_or((text.clone(), String::new()));
+    let status = head.lines().next().unwrap_or("").to_string();
+    (status, body)
+}
+
+#[test]
+fn dashboard_serve_regenerates_html_and_exposes_api() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
+    let dir = TempDir::new("serve");
+    let o = run_in(&dir.path, &["run", "--scenario", "clock-skew-cluster"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+
+    let mut child = Command::new(bin())
+        .args(["dashboard", "--serve", "--port", "0"])
+        .current_dir(&dir.path)
+        .env_remove("TIMEFAULT_HOME")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn dashboard server");
+    let stdout_pipe = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout_pipe);
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    let url = line
+        .split_whitespace()
+        .find(|w| w.starts_with("http://"))
+        .unwrap_or_else(|| panic!("no url in server banner: {line:?}"))
+        .trim_end_matches('/')
+        .to_string();
+    let addr = url.strip_prefix("http://").unwrap().to_string();
+
+    let (status, body) = http_get(&addr, "/");
+    assert!(status.contains("200"), "{status}");
+    assert!(body.contains("<title>TimeFault Dashboard</title>"));
+    assert!(body.contains("clock-skew-cluster"));
+
+    // Record another run while the server is up: the page is regenerated.
+    let o = run_in(&dir.path, &["run", "--scenario", "partition-message-loss"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    let (status, body) = http_get(&addr, "/");
+    assert!(status.contains("200"), "{status}");
+    assert!(
+        body.contains("partition-message-loss"),
+        "page was not regenerated"
+    );
+    assert!(body.contains("clock-skew-cluster"));
+
+    let (status, body) = http_get(&addr, "/api/runs");
+    assert!(status.contains("200"), "{status}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["count"], 2);
+    assert_eq!(v["store_backend"], "sqlite");
+    let run_id = v["runs"][0]["run_id"].as_str().unwrap().to_string();
+
+    let (status, body) = http_get(&addr, &format!("/api/runs/{run_id}"));
+    assert!(status.contains("200"), "{status}");
+    let rec: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(rec["run_id"], run_id.as_str());
+
+    let (status, body) = http_get(&addr, "/healthz");
+    assert!(status.contains("200"));
+    assert_eq!(body, "ok");
+
+    let (status, _) = http_get(&addr, "/does-not-exist");
+    assert!(status.contains("404"), "{status}");
+    let (status, _) = http_get(&addr, "/api/runs/no-such-run");
+    assert!(status.contains("404"), "{status}");
+
+    let _ = child.kill();
+    let _ = child.wait();
+}

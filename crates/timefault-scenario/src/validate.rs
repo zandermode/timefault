@@ -410,6 +410,82 @@ fn validate_cluster_action<F: FnMut(&str, String)>(
         ClusterAction::Freeze { node } | ClusterAction::Unfreeze { node } => {
             check_node(node, &format!("{base}/node"), has_cluster, node_ids, push);
         }
+        ClusterAction::Partition { groups } => {
+            if !has_cluster {
+                push(
+                    base,
+                    "cluster partition requires a top-level `cluster` definition".into(),
+                );
+            }
+            if groups.len() < 2 {
+                push(
+                    &format!("{base}/groups"),
+                    "partition requires at least two groups".into(),
+                );
+            }
+            let mut seen = BTreeSet::new();
+            for (gi, group) in groups.iter().enumerate() {
+                if group.is_empty() {
+                    push(
+                        &format!("{base}/groups/{gi}"),
+                        "partition group must not be empty".into(),
+                    );
+                }
+                for node in group {
+                    check_node(
+                        node,
+                        &format!("{base}/groups/{gi}"),
+                        has_cluster,
+                        node_ids,
+                        push,
+                    );
+                    if !seen.insert(node.clone()) {
+                        push(
+                            &format!("{base}/groups/{gi}"),
+                            format!("node `{node}` appears in more than one partition group"),
+                        );
+                    }
+                }
+            }
+            if has_cluster {
+                for node in node_ids {
+                    if !seen.contains(node) {
+                        push(
+                            &format!("{base}/groups"),
+                            format!("partition groups must assign every cluster node; `{node}` is missing"),
+                        );
+                    }
+                }
+            }
+        }
+        ClusterAction::Heal => {
+            if !has_cluster {
+                push(
+                    base,
+                    "cluster heal requires a top-level `cluster` definition".into(),
+                );
+            }
+        }
+        ClusterAction::Send {
+            from,
+            to,
+            delay,
+            payload: _,
+        } => {
+            check_node(from, &format!("{base}/from"), has_cluster, node_ids, push);
+            check_node(to, &format!("{base}/to"), has_cluster, node_ids, push);
+            if from == to {
+                push(
+                    base,
+                    "message sender and receiver must be different nodes".into(),
+                );
+            }
+            if let Some(d) = delay {
+                if let Err(e) = parse_non_negative_duration(d) {
+                    push(&format!("{base}/delay"), e.message);
+                }
+            }
+        }
     }
 }
 
@@ -555,6 +631,16 @@ fn validate_assertion<F: FnMut(&str, String)>(
         Assertion::ClusterMaxSkewAtMost { max } => {
             if let Err(e) = parse_non_negative_duration(max) {
                 push(&format!("{base}/max"), e.message);
+            }
+        }
+        Assertion::MessagesDelivered { .. }
+        | Assertion::MessagesDropped { .. }
+        | Assertion::MessagesPending { .. } => {
+            if !has_cluster {
+                push(
+                    base,
+                    "message assertions require a top-level `cluster` definition".into(),
+                );
             }
         }
     }

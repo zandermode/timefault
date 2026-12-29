@@ -147,6 +147,34 @@ Test("Task.Delay with TimeProvider runs on virtual time", () =>
     Eq(true, task.IsCompleted, "completed at 30s");
 });
 
+Test("PeriodicTimer with TimeProvider ticks on virtual time", () =>
+{
+    var c = VirtualTimeProvider.FromRfc3339("2027-01-01T00:00:00Z");
+    using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10), c);
+    var first = timer.WaitForNextTickAsync().AsTask();
+    Eq(false, first.IsCompleted, "not completed at 0s");
+    c.Advance(TimeSpan.FromSeconds(9));
+    Eq(false, first.IsCompleted, "not completed at 9s");
+    c.Advance(TimeSpan.FromSeconds(1));
+    Eq(true, first.IsCompleted, "completed at 10s");
+    Eq(true, first.GetAwaiter().GetResult(), "tick result");
+    var second = timer.WaitForNextTickAsync().AsTask();
+    c.Advance(TimeSpan.FromSeconds(10));
+    Eq(true, second.IsCompleted, "second tick at 20s");
+});
+
+Test("Task.WaitAsync timeout with TimeProvider uses virtual time", () =>
+{
+    var c = VirtualTimeProvider.FromRfc3339("2027-01-01T00:00:00Z");
+    var never = new TaskCompletionSource<int>().Task;
+    var wait = never.WaitAsync(TimeSpan.FromSeconds(5), c);
+    c.Advance(TimeSpan.FromSeconds(4));
+    Eq(false, wait.IsCompleted, "not timed out at 4s");
+    c.Advance(TimeSpan.FromSeconds(1));
+    Eq(true, wait.IsCompleted, "timed out at 5s");
+    Eq(true, wait.IsFaulted || wait.IsCanceled, "timeout faults/cancels");
+});
+
 Test("audit history records mutations", () =>
 {
     var c = VirtualTimeProvider.FromRfc3339("2027-01-01T00:00:00Z");

@@ -436,6 +436,8 @@ pub fn execute_scenario(
     });
     let cluster_report = cluster.as_ref().map(|c| ClusterReport {
         nodes: c.snapshot(),
+        messages: c.messages().to_vec(),
+        partitions: c.partitions(),
     });
 
     let digest = RunRecord::compute_event_digest(&log.events);

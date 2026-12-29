@@ -174,3 +174,63 @@ def test_pytest_plugin_pure_python_patch_subprocess(tmp_path):
     )
     assert result.returncode == 0, result.stdout + "\n" + result.stderr
     assert "2 passed" in result.stdout
+
+
+def test_patched_localtime_gmtime_ctime_strftime_without_args():
+    clock = Clock.from_rfc3339("2027-03-14T06:30:15Z", timezone_name="UTC")
+    with patch(clock):
+        assert time.gmtime()[:6] == (2027, 3, 14, 6, 30, 15)
+        assert time.localtime(clock.time())[:6] == time.localtime()[:6]
+        assert time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) == "2027-03-14T06:30:15"
+        assert time.strftime("%Y-%m-%d") == time.strftime("%Y-%m-%d", time.localtime())
+        assert "2027" in time.ctime()
+        assert time.asctime() == time.asctime(time.localtime())
+        clock.advance(3600)
+        assert time.gmtime()[:6] == (2027, 3, 14, 7, 30, 15)
+        assert time.strftime("%H:%M", time.gmtime()) == "07:30"
+
+
+def test_patched_clock_gettime_when_available():
+    clock = Clock.from_rfc3339("2027-01-01T00:00:10Z")
+    with patch(clock):
+        if hasattr(time, "clock_gettime") and hasattr(time, "CLOCK_REALTIME"):
+            assert abs(time.clock_gettime(time.CLOCK_REALTIME) - clock.time()) < 1e-6
+        if hasattr(time, "clock_gettime_ns") and hasattr(time, "CLOCK_MONOTONIC"):
+            clock.advance(2)
+            assert time.clock_gettime_ns(time.CLOCK_MONOTONIC) == 2 * 10**9
+
+
+def test_thread_local_clocks_are_isolated():
+    import threading
+
+    from timefault_python import use_clock
+
+    base = Clock.from_rfc3339("2027-01-01T00:00:00Z")
+    other = Clock.from_rfc3339("2030-06-15T12:00:00Z")
+    results = {}
+    barrier = threading.Barrier(2)
+
+    def worker(name, clock):
+        with use_clock(clock):
+            barrier.wait()
+            before = time.time()
+            clock.advance(60)
+            results[name] = (before, time.time(), dt.datetime.now(dt.timezone.utc).year)
+
+    with patch(base):
+        t1 = threading.Thread(target=worker, args=("base", base))
+        t2 = threading.Thread(target=worker, args=("other", other))
+        t1.start()
+        t2.start()
+        t1.join()
+        t2.join()
+        # Main thread still sees the process-wide default clock.
+        assert dt.datetime.now(dt.timezone.utc).year == 2027
+
+    base_before, base_after, base_year = results["base"]
+    other_before, other_after, other_year = results["other"]
+    assert base_after - base_before == 60
+    assert other_after - other_before == 60
+    assert base_year == 2027
+    assert other_year == 2030
+    assert abs(other_before - other.time()) <= 60

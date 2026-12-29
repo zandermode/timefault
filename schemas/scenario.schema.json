@@ -466,7 +466,10 @@
             "node_wall",
             "node_skew_at_most",
             "node_skew_at_least",
-            "cluster_max_skew_at_most"
+            "cluster_max_skew_at_most",
+            "messages_delivered",
+            "messages_dropped",
+            "messages_pending"
           ]
         },
         "timezone": {
@@ -882,6 +885,66 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "messages_delivered"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "messages_dropped"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "messages_pending"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
         }
       ]
     },
@@ -1128,6 +1191,65 @@
           "required": [
             "action",
             "node"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "partition"
+            },
+            "groups": {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "required": [
+            "action",
+            "groups"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "heal"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "send"
+            },
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            },
+            "delay": {
+              "$ref": "#/$defs/nonNegativeDuration"
+            },
+            "payload": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "from",
+            "to"
           ],
           "additionalProperties": false
         }

@@ -1,10 +1,11 @@
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand};
 use timefault_core::{Capability, ErrorCode, Result, TimeFaultError};
-use timefault_replay::replay_run;
+use timefault_replay::{compare_records, replay_run};
 use timefault_report::{render, render_dashboard, ReportFormat, RunStore};
 use timefault_runner::{engine_matrix, execute_scenario, RunOptions, RunRecord, RunStatus};
 use timefault_runtime::{all_adapters, find_adapter, AdapterStatus, CommandSpec};
@@ -61,8 +62,20 @@ enum Commands {
     Capabilities(CapabilitiesArgs),
     /// List recorded runs in the local store.
     Runs(RunsArgs),
-    /// Export a self-contained static HTML dashboard for recorded runs.
+    /// Export a self-contained static HTML dashboard for recorded runs, or
+    /// serve it locally with `--serve`.
     Dashboard(DashboardArgs),
+    /// Compare two recorded runs (event stream, assertions, clock history,
+    /// cluster state). Exits with status 1 when the runs differ.
+    Compare(CompareArgs),
+}
+
+#[derive(Args, Debug)]
+struct CompareArgs {
+    /// First run: run id, `latest`, or a path to a result JSON file.
+    a: String,
+    /// Second run: run id, `latest`, or a path to a result JSON file.
+    b: String,
 }
 
 #[derive(Args, Debug)]
@@ -166,6 +179,16 @@ struct DashboardArgs {
     /// Maximum number of most recent runs to include.
     #[arg(long, default_value_t = 50)]
     limit: usize,
+    /// Serve the dashboard over HTTP instead of writing a static file. The
+    /// page is regenerated from the run store on every request.
+    #[arg(long)]
+    serve: bool,
+    /// Address to bind when serving.
+    #[arg(long, default_value = "127.0.0.1")]
+    host: String,
+    /// Port to listen on when serving (0 picks a free port).
+    #[arg(long, default_value_t = 7878)]
+    port: u16,
 }
 
 #[derive(Args, Debug)]
@@ -220,6 +243,7 @@ fn dispatch(cli: &Cli) -> Result<i32> {
         Commands::Capabilities(a) => cmd_capabilities(a, cli),
         Commands::Runs(a) => cmd_runs(a, cli),
         Commands::Dashboard(a) => cmd_dashboard(a, cli),
+        Commands::Compare(a) => cmd_compare(a, cli),
     }
 }
 
@@ -1062,8 +1086,204 @@ fn _touch(_: &dyn Fn(&str) -> Option<chrono::Duration>) {
 // dashboard
 // ---------------------------------------------------------------------------
 
+fn load_run_arg(st: &RunStore, arg: &str) -> Result<RunRecord> {
+    let path = Path::new(arg);
+    if path.is_file() {
+        let text = std::fs::read_to_string(path).map_err(|e| {
+            TimeFaultError::at(
+                ErrorCode::Io,
+                path.display().to_string(),
+                format!("cannot read run record: {e}"),
+            )
+        })?;
+        return serde_json::from_str::<RunRecord>(&text).map_err(|e| {
+            TimeFaultError::at(
+                ErrorCode::Validation,
+                path.display().to_string(),
+                format!("invalid run record JSON: {e}"),
+            )
+        });
+    }
+    st.load(arg)
+}
+
+fn cmd_compare(a: &CompareArgs, cli: &Cli) -> Result<i32> {
+    let st = store();
+    let rec_a = load_run_arg(&st, &a.a)?;
+    let rec_b = load_run_arg(&st, &a.b)?;
+    let cmp = compare_records(&rec_a, &rec_b);
+    if cli.json {
+        println!("{}", serde_json::to_string_pretty(&cmp).unwrap_or_default());
+    } else {
+        let side = |label: &str, s: &timefault_replay::CompareSide| {
+            println!(
+                "  {label}: {}  scenario={}  status={}  adapter={}  events={}  assertions={}/{} failed",
+                s.run_id,
+                s.scenario_id,
+                s.status,
+                s.adapter,
+                s.events,
+                s.assertions_failed,
+                s.assertions_total
+            );
+        };
+        println!("Compare runs");
+        side("A", &cmp.a);
+        side("B", &cmp.b);
+        println!(
+            "Scenario: {}",
+            if cmp.same_scenario {
+                format!("same ({})", cmp.a.scenario_id)
+            } else {
+                format!("DIFFERENT ({} vs {})", cmp.a.scenario_id, cmp.b.scenario_id)
+            }
+        );
+        println!(
+            "Status: {}",
+            if cmp.status_changed {
+                format!("changed ({} -> {})", cmp.a.status, cmp.b.status)
+            } else {
+                format!("same ({})", cmp.a.status)
+            }
+        );
+        println!(
+            "Event digest: {} ({} vs {})",
+            if cmp.events.digest_match {
+                "match"
+            } else {
+                "DIFFER"
+            },
+            short_digest(&cmp.a.event_digest),
+            short_digest(&cmp.b.event_digest)
+        );
+        println!(
+            "Events: a={} b={} same={} differences={}",
+            cmp.events.a_events,
+            cmp.events.b_events,
+            cmp.events.same,
+            cmp.events.differences.len()
+        );
+        for d in &cmp.events.differences {
+            println!(
+                "  seq {} step={} kind={} [{}]",
+                d.seq,
+                d.step.as_deref().unwrap_or("-"),
+                d.kind,
+                d.change
+            );
+            for f in &d.differences {
+                println!("    {f}");
+            }
+        }
+        println!(
+            "Assertions: a={} b={} same={} differences={}",
+            cmp.assertions.a_total,
+            cmp.assertions.b_total,
+            cmp.assertions.same,
+            cmp.assertions.differences.len()
+        );
+        for d in &cmp.assertions.differences {
+            println!(
+                "  step {} #{} {} [{}]",
+                d.step, d.index, d.assertion_type, d.change
+            );
+            for f in &d.differences {
+                println!("    {f}");
+            }
+        }
+        println!(
+            "Clock history: a={} b={} {}",
+            cmp.clock.a_events,
+            cmp.clock.b_events,
+            if cmp.clock.match_all {
+                "match".to_string()
+            } else {
+                format!(
+                    "DIFFER (first mismatch at index {})",
+                    cmp.clock
+                        .first_mismatch
+                        .map(|i| i.to_string())
+                        .unwrap_or_else(|| "?".into())
+                )
+            }
+        );
+        if let Some(c) = &cmp.cluster {
+            println!("Cluster:");
+            for n in &c.nodes {
+                println!(
+                    "  node {}: skew {} -> {} (delta {}), wall {} -> {}{}",
+                    n.node,
+                    n.a_skew_nanos.map(fmt_nanos).unwrap_or_else(|| "-".into()),
+                    n.b_skew_nanos.map(fmt_nanos).unwrap_or_else(|| "-".into()),
+                    n.skew_delta_nanos
+                        .map(|d| format!("{:+}", d))
+                        .unwrap_or_else(|| "-".into()),
+                    n.a_wall
+                        .map(|w| w.to_rfc3339())
+                        .unwrap_or_else(|| "-".into()),
+                    n.b_wall
+                        .map(|w| w.to_rfc3339())
+                        .unwrap_or_else(|| "-".into()),
+                    if n.a_wall != n.b_wall
+                        || n.a_skew_nanos != n.b_skew_nanos
+                        || n.a_frozen != n.b_frozen
+                    {
+                        " [changed]"
+                    } else {
+                        ""
+                    }
+                );
+            }
+            println!(
+                "  messages: delivered {} -> {}, dropped {} -> {}, pending {} -> {} [{}]",
+                c.a_messages.delivered,
+                c.b_messages.delivered,
+                c.a_messages.dropped,
+                c.b_messages.dropped,
+                c.a_messages.pending,
+                c.b_messages.pending,
+                if c.messages_changed {
+                    "changed"
+                } else {
+                    "same"
+                }
+            );
+            if c.a_partitions != c.b_partitions {
+                println!("  partitions: {:?} -> {:?}", c.a_partitions, c.b_partitions);
+            }
+        }
+        println!(
+            "Result: {} — {}",
+            if cmp.identical {
+                "IDENTICAL"
+            } else {
+                "DIFFERENT"
+            },
+            cmp.summary
+        );
+    }
+    Ok(if cmp.identical { 0 } else { 1 })
+}
+
+fn short_digest(d: &str) -> &str {
+    d.get(..12).unwrap_or(d)
+}
+
+fn fmt_nanos(ns: i64) -> String {
+    if ns % 1_000_000_000 == 0 {
+        format!("{}s", ns / 1_000_000_000)
+    } else if ns % 1_000_000 == 0 {
+        format!("{}ms", ns / 1_000_000)
+    } else {
+        format!("{ns}ns")
+    }
+}
+
 fn cmd_dashboard(a: &DashboardArgs, cli: &Cli) -> Result<i32> {
     let st = store();
+    if a.serve {
+        return serve_dashboard(&st, a.limit, &a.host, a.port, cli);
+    }
     let summaries = st.list()?;
     let mut records = Vec::new();
     for summary in summaries.iter().take(a.limit) {
@@ -1106,4 +1326,181 @@ fn cmd_dashboard(a: &DashboardArgs, cli: &Cli) -> Result<i32> {
         );
     }
     Ok(0)
+}
+
+// ---------------------------------------------------------------------------
+// dashboard --serve
+// ---------------------------------------------------------------------------
+
+fn dashboard_records(st: &RunStore, limit: usize) -> Result<Vec<RunRecord>> {
+    let summaries = st.list()?;
+    let mut records = Vec::new();
+    for summary in summaries.iter().take(limit) {
+        records.push(st.load(&summary.run_id)?);
+    }
+    Ok(records)
+}
+
+fn serve_dashboard(st: &RunStore, limit: usize, host: &str, port: u16, cli: &Cli) -> Result<i32> {
+    let addr = format!("{host}:{port}");
+    let listener = std::net::TcpListener::bind(&addr).map_err(|e| {
+        TimeFaultError::at(
+            ErrorCode::Io,
+            addr.clone(),
+            format!("cannot bind dashboard server: {e}"),
+        )
+    })?;
+    let local = listener.local_addr().map_err(|e| {
+        TimeFaultError::at(
+            ErrorCode::Io,
+            addr.clone(),
+            format!("cannot read local address: {e}"),
+        )
+    })?;
+    let url = format!("http://{local}/");
+    if cli.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "serving": true,
+                "url": url,
+                "store_backend": st.backend(),
+                "limit": limit,
+            })
+        );
+    } else {
+        println!(
+            "Serving dashboard on {url} (store backend: {}, up to {} run(s))",
+            st.backend(),
+            limit
+        );
+        println!(
+            "Endpoints: / (HTML, regenerated per request), /api/runs, /api/runs/<id>, /healthz"
+        );
+        println!("Press Ctrl+C to stop.");
+    }
+    let _ = std::io::stdout().flush();
+    for stream in listener.incoming() {
+        match stream {
+            Ok(stream) => {
+                if let Err(e) = handle_dashboard_conn(st, limit, stream) {
+                    eprintln!("dashboard request error: {}", e.message);
+                }
+            }
+            Err(e) => eprintln!("dashboard accept error: {e}"),
+        }
+    }
+    Ok(0)
+}
+
+fn handle_dashboard_conn(
+    st: &RunStore,
+    limit: usize,
+    mut stream: std::net::TcpStream,
+) -> Result<()> {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let mut buf = Vec::new();
+    let mut tmp = [0u8; 1024];
+    loop {
+        if buf.len() > 16 * 1024 {
+            break;
+        }
+        match stream.read(&mut tmp) {
+            Ok(0) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&tmp[..n]);
+                if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let first = text.lines().next().unwrap_or("");
+    let mut parts = first.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let raw_path = parts.next().unwrap_or("/");
+    let path = raw_path.split('?').next().unwrap_or("/");
+
+    let json_ct = "application/json; charset=utf-8";
+    let (status, ctype, body): (&str, &str, String) = if method != "GET" && method != "HEAD" {
+        (
+            "405 Method Not Allowed",
+            json_ct,
+            serde_json::json!({"error": "method not allowed"}).to_string(),
+        )
+    } else if path == "/" || path == "/index.html" {
+        match dashboard_records(st, limit).map(|records| render_dashboard(&records)) {
+            Ok(html) => ("200 OK", "text/html; charset=utf-8", html),
+            Err(e) => (
+                "500 Internal Server Error",
+                json_ct,
+                serde_json::json!({"error": e.message}).to_string(),
+            ),
+        }
+    } else if path == "/api/runs" {
+        match st.list() {
+            Ok(summaries) => {
+                let count = summaries.len();
+                let body = serde_json::json!({
+                    "store_backend": st.backend(),
+                    "count": count,
+                    "runs": summaries,
+                });
+                ("200 OK", json_ct, body.to_string())
+            }
+            Err(e) => (
+                "500 Internal Server Error",
+                json_ct,
+                serde_json::json!({"error": e.message}).to_string(),
+            ),
+        }
+    } else if let Some(id) = path.strip_prefix("/api/runs/") {
+        if id.is_empty() || id.contains('/') {
+            (
+                "404 Not Found",
+                json_ct,
+                serde_json::json!({"error": "run not found"}).to_string(),
+            )
+        } else {
+            match st.load(id) {
+                Ok(record) => (
+                    "200 OK",
+                    json_ct,
+                    serde_json::to_string_pretty(&record).unwrap_or_default(),
+                ),
+                Err(e) => (
+                    "404 Not Found",
+                    json_ct,
+                    serde_json::json!({"error": e.message}).to_string(),
+                ),
+            }
+        }
+    } else if path == "/healthz" {
+        ("200 OK", "text/plain; charset=utf-8", "ok".to_string())
+    } else {
+        (
+            "404 Not Found",
+            json_ct,
+            serde_json::json!({"error": "not found", "path": path}).to_string(),
+        )
+    };
+
+    let head = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream
+        .write_all(head.as_bytes())
+        .and_then(|_| {
+            if method == "HEAD" {
+                Ok(())
+            } else {
+                stream.write_all(body.as_bytes())
+            }
+        })
+        .and_then(|_| stream.flush())
+        .map_err(|e| TimeFaultError::io(format!("dashboard response failed: {e}")))
 }

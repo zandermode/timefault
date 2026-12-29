@@ -722,6 +722,49 @@ pub fn evaluate_assertion(
                 },
             }
         }
+        Assertion::MessagesDelivered { expected }
+        | Assertion::MessagesDropped { expected }
+        | Assertion::MessagesPending { expected } => {
+            let (at, label, actual) = match assertion {
+                Assertion::MessagesDelivered { .. } => (
+                    "messages_delivered",
+                    "delivered",
+                    cluster.map(|c| c.message_counts().0),
+                ),
+                Assertion::MessagesDropped { .. } => (
+                    "messages_dropped",
+                    "dropped",
+                    cluster.map(|c| c.message_counts().1),
+                ),
+                _ => (
+                    "messages_pending",
+                    "pending",
+                    cluster.map(|c| c.message_counts().2),
+                ),
+            };
+            match cluster {
+                None => fail(
+                    at,
+                    format!("{label} == {expected}"),
+                    "no cluster".into(),
+                    "scenario has no cluster simulation",
+                ),
+                Some(c) => {
+                    let actual = actual.unwrap_or(0);
+                    if actual == *expected {
+                        ok(at, format!("{label} == {expected}"), actual.to_string())
+                    } else {
+                        let (delivered, dropped, pending) = c.message_counts();
+                        fail(
+                            at,
+                            format!("{label} == {expected}"),
+                            actual.to_string(),
+                            format!("{delivered} delivered, {dropped} dropped, {pending} pending"),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

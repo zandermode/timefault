@@ -35,7 +35,7 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import Dict, List, Optional
 from zoneinfo import ZoneInfo
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = ["Clock", "ClockEvent", "from_environment", "install", "protocol", "to_unix_nanos"]
 
 NS_PER_SECOND = 1_000_000_000
@@ -351,3 +351,14 @@ def install(clock: Optional[Clock] = None, *, backend: str = "patch"):
     from .patching import patch as _patch
 
     return _patch(clock)
+
+
+def use_clock(clock: Clock):
+    """Context manager binding ``clock`` to the current thread for patched functions.
+
+    Only meaningful while :func:`install` / ``patching.patch`` is active. Lets
+    parallel threads run independent virtual clocks without cross-talk.
+    """
+    from .patching import use_clock as _use_clock
+
+    return _use_clock(clock)

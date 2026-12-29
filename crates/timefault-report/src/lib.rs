@@ -293,6 +293,56 @@ pub fn render_markdown(rec: &RunRecord) -> String {
                 node.frozen
             );
         }
+        if !cluster.partitions.is_empty() {
+            let groups = cluster
+                .partitions
+                .iter()
+                .map(|g| format!("[{}]", g.join(", ")))
+                .collect::<Vec<_>>()
+                .join(" | ");
+            let _ = writeln!(s);
+            let _ = writeln!(s, "Active partition groups: {groups}");
+        }
+        if !cluster.messages.is_empty() {
+            let _ = writeln!(s);
+            let _ = writeln!(s, "### Messages");
+            let _ = writeln!(s);
+            let _ = writeln!(
+                s,
+                "| # | From | To | Payload | Sent (UTC) | Sender wall (UTC) | Due (UTC) | Delivered (UTC) | Status | Detail |"
+            );
+            let _ = writeln!(
+                s,
+                "|---|------|----|---------|------------|--------------------|-----------|-----------------|--------|--------|"
+            );
+            let fmt_opt = |d: &Option<chrono::DateTime<chrono::Utc>>| {
+                d.map(|x| x.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true))
+                    .unwrap_or_else(|| "-".into())
+            };
+            for m in &cluster.messages {
+                let _ = writeln!(
+                    s,
+                    "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+                    m.id,
+                    m.from,
+                    m.to,
+                    m.payload.as_deref().unwrap_or("-"),
+                    m.sent_at
+                        .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true),
+                    m.sent_wall
+                        .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true),
+                    m.due_at
+                        .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true),
+                    fmt_opt(&m.delivered_at),
+                    match m.status {
+                        timefault_distributed::MessageStatus::Pending => "pending",
+                        timefault_distributed::MessageStatus::Delivered => "delivered",
+                        timefault_distributed::MessageStatus::Dropped => "dropped",
+                    },
+                    m.detail
+                );
+            }
+        }
     }
     if let Some(cmd) = &rec.command {
         let _ = writeln!(s);
@@ -866,9 +916,18 @@ function scheduler(r){
 function cluster(r){
   var c=r.cluster;if(!c)return '<div class="empty">No cluster simulation in this run.</div>';
   var nodes=c.nodes||[];if(!nodes.length)return '<div class="empty">Cluster has no nodes.</div>';
-  return '<table><tr><th>Node</th><th>Wall</th><th>Skew vs true time</th><th>Monotonic (ns)</th><th>Frozen</th><th>Rate (ppm)</th><th>Drift (ppm)</th></tr>'+nodes.map(function(n){
+  var html='<table><tr><th>Node</th><th>Wall</th><th>Skew vs true time</th><th>Monotonic (ns)</th><th>Frozen</th><th>Rate (ppm)</th><th>Drift (ppm)</th></tr>'+nodes.map(function(n){
     return '<tr><td><code>'+esc(n.id)+'</code></td><td>'+esc(n.wall)+'</td><td>'+esc(fmtDur(n.skew_nanos))+' ('+esc(fmtNum(n.skew_nanos))+' ns)</td><td>'+esc(fmtNum(n.monotonic_nanos))+'</td><td>'+esc(n.frozen)+'</td><td>'+esc(n.rate_ppm)+'</td><td>'+esc(n.drift_ppm)+'</td></tr>';
   }).join("")+'</table>';
+  var parts=c.partitions||[];
+  if(parts.length){html2='<p><strong>Active partition groups:</strong> '+parts.map(function(g){return '<code>['+esc(g.join(", "))+']</code>';}).join(" | ")+'</p>';}else{html2='';}
+  var msgs=c.messages||[];
+  if(msgs.length){
+    html2+='<h3>Messages</h3><table><tr><th>#</th><th>From</th><th>To</th><th>Payload</th><th>Sent (true time)</th><th>Sender wall</th><th>Due</th><th>Delivered</th><th>Status</th><th>Detail</th></tr>'+msgs.map(function(m){
+      return '<tr><td>'+esc(m.id)+'</td><td><code>'+esc(m.from)+'</code></td><td><code>'+esc(m.to)+'</code></td><td>'+esc(m.payload==null?"-":m.payload)+'</td><td>'+esc(m.sent_at)+'</td><td>'+esc(m.sent_wall)+'</td><td>'+esc(m.due_at)+'</td><td>'+esc(m.delivered_at==null?"-":m.delivered_at)+'</td><td><code>'+esc(m.status)+'</code></td><td>'+esc(m.detail)+'</td></tr>';
+    }).join("")+'</table>';
+  }
+  return html+html2;
 }
 function command(r){
   var c=r.command;if(!c)return '<div class="empty">No user command was executed for this run.</div>';
