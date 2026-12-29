@@ -98,21 +98,23 @@ pub fn all_adapters() -> Vec<AdapterDescriptor> {
                 "python",
                 env!("CARGO_PKG_VERSION"),
                 &[
-                    (Capability::WallClock, true, "timefault_python.Clock / VirtualClock installs a process-level virtual wall clock; optional time-machine backend for transparent patching"),
-                    (Capability::WallClockRollback, true, "Clock.rewind_wall / Clock.set_wall"),
-                    (Capability::MonotonicClock, true, "timefault_python.Clock.monotonic() is an explicit virtual monotonic clock; stdlib time.monotonic is patched only by the time-machine backend"),
-                    (Capability::Timer, true, "Clock.sleep() and VirtualTimer; patching of time.sleep requires the time-machine backend"),
-                    (Capability::AsyncTimer, false, "asyncio event loop timers are not intercepted"),
+                    (Capability::WallClock, true, "explicit timefault_python.Clock plus pure-Python patching of time.time/time_ns, time.sleep and datetime.datetime.now/utcnow/today via install() or --timefault-patch"),
+                    (Capability::WallClockRollback, true, "Clock.rewind_wall / Clock.set_wall / negative Clock.jump_wall"),
+                    (Capability::MonotonicClock, true, "Clock.monotonic() and patched time.monotonic/time.monotonic_ns; rollback never moves monotonic backwards"),
+                    (Capability::Timer, true, "Clock.sleep() and patched time.sleep (virtual tick); time-machine backend optional via install(backend='time-machine')"),
+                    (Capability::AsyncTimer, true, "asyncio loop.time() reads the virtual monotonic clock after patching (patching.patch / patch_loop); timers fire when the virtual clock advances and the loop runs again"),
                     (Capability::TimezoneDatabase, true, "stdlib zoneinfo (system IANA tzdata)"),
                     (Capability::Calendar, true, "stdlib datetime/calendar"),
-                    (Capability::Scheduler, false, "no Python scheduler framework adapter yet"),
-                    (Capability::ClockRate, true, "Clock.tick() applies rate and drift"),
-                    (Capability::TimestampBounds, true, "32/64-bit timestamp checks via timefault_python.clock"),
+                    (Capability::Scheduler, false, "no Python scheduler framework adapter yet (the engine's SchedulerSim is available to every adapter)"),
+                    (Capability::ClockRate, true, "Clock.tick() applies rate and drift; patched time.sleep honours them"),
+                    (Capability::TimestampBounds, true, "Clock.fits_int32 / overflows_int32 and unix_timestamp"),
                     (Capability::DeterministicReplay, true, "scenario time events are replayed deterministically by the engine"),
                 ],
                 &[
-                    "Transparent patching of arbitrary third-party C extensions is not possible.",
-                    "time-machine integration is optional: when the package is missing the adapter falls back to the explicit Clock API.",
+                    "Patching is process-local and not thread-isolated; C extensions calling the OS clock directly are not affected.",
+                    "Names bound before patching (for example `from datetime import datetime`) keep the original class.",
+                    "time.timezone/localtime()/gmtime() without arguments still read the host clock.",
+                    "time-machine integration is optional; the default patcher needs no third-party package.",
                 ],
             ),
         },
@@ -131,17 +133,18 @@ pub fn all_adapters() -> Vec<AdapterDescriptor> {
                     (Capability::WallClockRollback, true, "clock.rewindWall / clock.setWall"),
                     (Capability::MonotonicClock, true, "performance.now and process.hrtime are patched to a virtual monotonic clock"),
                     (Capability::Timer, true, "setTimeout / setInterval / setImmediate are driven by the virtual clock at their exact due instants"),
-                    (Capability::AsyncTimer, false, "node:timers/promises is not intercepted; use the global timer functions or await a VirtualClock-driven promise"),
+                    (Capability::AsyncTimer, true, "node:timers/promises (setTimeout, setInterval, setImmediate, scheduler.wait/yield) is redirected to the virtual clock by the ESM loader hook `node --import timefault-node/register` (requires Node.js >= 22.15)"),
                     (Capability::TimezoneDatabase, true, "Intl.DateTimeFormat with full ICU tzdata"),
                     (Capability::Calendar, true, "Date UTC arithmetic"),
-                    (Capability::Scheduler, false, "no Node scheduler framework adapter yet"),
+                    (Capability::Scheduler, false, "no Node scheduler framework adapter yet (the engine's SchedulerSim is available to every adapter)"),
                     (Capability::ClockRate, true, "clock.setRate / clock.setDriftPpm"),
                     (Capability::TimestampBounds, true, "Date range and 32-bit timestamp checks"),
                     (Capability::DeterministicReplay, true, "scenario time events are replayed deterministically by the engine"),
                 ],
                 &[
                     "Native addons that call the OS clock directly are not intercepted.",
-                    "node:timers/promises and worker threads are not intercepted.",
+                    "Worker threads are not intercepted.",
+                    "node:timers/promises interception requires Node.js >= 22.15 and `--import timefault-node/register`; without the loader hook the builtin module is untouched.",
                     "Date() called without `new` is not supported by the patched Date class.",
                     "Sinon / Jest / Vitest fake timers remain usable; timefault-node is self-contained and does not require them.",
                 ],
@@ -162,7 +165,7 @@ pub fn all_adapters() -> Vec<AdapterDescriptor> {
                     (Capability::WallClockRollback, true, "VClock::rewind"),
                     (Capability::MonotonicClock, true, "VClock::monotonic_now"),
                     (Capability::Timer, true, "TimerQueue bound to wall or monotonic domain"),
-                    (Capability::AsyncTimer, false, "tokio::time integration is planned, not shipped"),
+                    (Capability::AsyncTimer, true, "tokio::time paused-clock bridge: timefault_sdk::tokio_bridge::TokioBridge (crate feature `tokio`) drives tokio::time::sleep/timeout/interval from the virtual clock"),
                     (Capability::TimezoneDatabase, true, "timefault-timezone (chrono-tz)"),
                     (Capability::Calendar, true, "timefault-timezone::calendar"),
                     (Capability::Scheduler, true, "timefault-scheduler simulation"),
@@ -171,51 +174,96 @@ pub fn all_adapters() -> Vec<AdapterDescriptor> {
                     (Capability::DeterministicReplay, true, "engine replay"),
                 ],
                 &[
-                    "Rust uses dependency injection only: std::time and chrono::Utc::now are not intercepted globally.",
-                    "tokio::time is not yet driven by the virtual clock.",
+                    "Rust uses dependency injection for std::time and chrono::Utc::now: they are not intercepted globally.",
+                    "tokio::time support requires the `tokio` feature of timefault-sdk, a paused Tokio runtime (TokioBridge::new_paused or #[tokio::test(start_paused = true)]) and Tokio's test-util feature.",
                 ],
             ),
         },
         AdapterDescriptor {
             id: "java".into(),
             language: "Java".into(),
-            package: "timefault-java".into(),
+            package: "timefault-java (com.timefault.VirtualClock)".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            status: AdapterStatus::Planned,
+            status: AdapterStatus::Implemented,
             executable: Some("java".into()),
             matrix: matrix(
                 "java",
                 env!("CARGO_PKG_VERSION"),
-                &[(Capability::WallClock, true, "java.time.Clock dependency injection (designed)")],
-                &["Adapter package is not implemented yet; only the descriptor exists."],
+                &[
+                    (Capability::WallClock, true, "com.timefault.VirtualClock extends java.time.Clock (instant/millis/withZone) for dependency injection"),
+                    (Capability::WallClockRollback, true, "rewindWall / setWall / negative jumpWall"),
+                    (Capability::MonotonicClock, true, "VirtualClock.monotonicNanos() never moves backwards"),
+                    (Capability::Timer, true, "scheduleAfter / scheduleEvery virtual timers bound to the monotonic domain, fired at exact due instants"),
+                    (Capability::AsyncTimer, false, "CompletableFuture.delayed and ScheduledExecutorService are not intercepted"),
+                    (Capability::TimezoneDatabase, true, "java.time.ZoneId with the JDK tzdb"),
+                    (Capability::Calendar, true, "java.time (ZonedDateTime, OffsetDateTime, Instant)"),
+                    (Capability::Scheduler, false, "no Java scheduler framework adapter yet (the engine's SchedulerSim is available to every adapter)"),
+                    (Capability::ClockRate, true, "setRate / setDriftPpm / tick"),
+                    (Capability::TimestampBounds, true, "fitsInt32 / overflowsInt32"),
+                    (Capability::DeterministicReplay, true, "fromEnvironment reads the TIMEFAULT_* protocol; scenario time events replay deterministically"),
+                ],
+                &[
+                    "Dependency injection only: Instant.now() and System.currentTimeMillis() read the host clock.",
+                    "No JUnit 5 extension yet; tests construct VirtualClock directly (run-tests.sh uses a dependency-free runner).",
+                ],
             ),
         },
         AdapterDescriptor {
             id: "go".into(),
             language: "Go".into(),
-            package: "timefault-go".into(),
+            package: "timefault-go (github.com/zandermode/timefault/adapters/go/timefault)".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            status: AdapterStatus::Planned,
+            status: AdapterStatus::Implemented,
             executable: Some("go".into()),
             matrix: matrix(
                 "go",
                 env!("CARGO_PKG_VERSION"),
-                &[],
-                &["Adapter package is not implemented yet; only the descriptor exists."],
+                &[
+                    (Capability::WallClock, true, "*timefault.Clock Now/NowIn/Time dependency injection"),
+                    (Capability::WallClockRollback, true, "RewindWall / SetWall / negative JumpWall"),
+                    (Capability::MonotonicClock, true, "Clock.Monotonic() never decreases"),
+                    (Capability::Timer, true, "ScheduleAfter / ScheduleEvery virtual timers on the monotonic domain; callbacks may call clock methods"),
+                    (Capability::AsyncTimer, false, "time.After / time.NewTimer / time.NewTicker are not intercepted"),
+                    (Capability::TimezoneDatabase, true, "time.LoadLocation (system IANA tzdata)"),
+                    (Capability::Calendar, true, "time package (Date, Weekday, AddDate)"),
+                    (Capability::Scheduler, false, "no Go scheduler framework adapter yet (the engine's SchedulerSim is available to every adapter)"),
+                    (Capability::ClockRate, true, "SetRate / SetDriftPpm / Tick"),
+                    (Capability::TimestampBounds, true, "FitsInt32 / OverflowsInt32"),
+                    (Capability::DeterministicReplay, true, "FromEnvironment reads the TIMEFAULT_* protocol; scenario time events replay deterministically"),
+                ],
+                &[
+                    "Dependency injection only: time.Now() reads the host clock.",
+                    "Standard-library timers (time.After, time.Sleep, time.Ticker) are not intercepted; use Clock.ScheduleAfter/ScheduleEvery/Sleep.",
+                ],
             ),
         },
         AdapterDescriptor {
             id: "dotnet".into(),
             language: ".NET".into(),
-            package: "TimeFault.DotNet".into(),
+            package: "TimeFault.Clock (TimeFault.VirtualTimeProvider)".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            status: AdapterStatus::Planned,
+            status: AdapterStatus::Implemented,
             executable: Some("dotnet".into()),
             matrix: matrix(
                 "dotnet",
                 env!("CARGO_PKG_VERSION"),
-                &[],
-                &["Adapter package is not implemented yet; only the descriptor exists."],
+                &[
+                    (Capability::WallClock, true, "VirtualTimeProvider : TimeProvider overrides GetUtcNow/LocalTimeZone (DateTimeOffset, UTC)"),
+                    (Capability::WallClockRollback, true, "RewindWall / SetWall / JumpWall"),
+                    (Capability::MonotonicClock, true, "GetTimestamp() at 10 MHz (TimeSpan ticks) from the virtual monotonic clock"),
+                    (Capability::Timer, true, "CreateTimer returns virtual ITimer fired at exact due instants; Change/Dispose supported"),
+                    (Capability::AsyncTimer, true, "TimeProvider-aware async APIs (Task.Delay(TimeSpan, TimeProvider), PeriodicTimer, WaitAsync) run on the virtual clock"),
+                    (Capability::TimezoneDatabase, true, "TimeZoneInfo (system IANA/Windows tzdata)"),
+                    (Capability::Calendar, true, "DateTimeOffset / TimeZoneInfo"),
+                    (Capability::Scheduler, false, "no .NET scheduler framework adapter yet (the engine's SchedulerSim is available to every adapter)"),
+                    (Capability::ClockRate, true, "SetRate / SetDriftPpm / Tick"),
+                    (Capability::TimestampBounds, true, "FitsInt32 / OverflowsInt32"),
+                    (Capability::DeterministicReplay, true, "FromEnvironment reads the TIMEFAULT_* protocol; scenario time events replay deterministically"),
+                ],
+                &[
+                    "Dependency injection only: DateTime.UtcNow / DateTimeOffset.UtcNow read the host clock.",
+                    "Async APIs that do not accept a TimeProvider (for example Task.Delay(int)) still use the system timer.",
+                ],
             ),
         },
     ]
@@ -397,10 +445,18 @@ mod tests {
     fn capability_matrix_is_honest() {
         let py = find_adapter("python").unwrap();
         assert!(py.matrix.supports(Capability::WallClock));
-        assert!(!py.matrix.supports(Capability::AsyncTimer));
+        assert!(py.matrix.supports(Capability::AsyncTimer));
+        assert!(!py.matrix.supports(Capability::Scheduler));
         let java = find_adapter("java").unwrap();
-        assert_eq!(java.status, AdapterStatus::Planned);
-        assert!(!java.available());
+        assert_eq!(java.status, AdapterStatus::Implemented);
+        assert!(java.matrix.supports(Capability::WallClock));
+        assert!(!java.matrix.supports(Capability::Scheduler));
+        let go = find_adapter("go").unwrap();
+        assert_eq!(go.status, AdapterStatus::Implemented);
+        assert!(!go.matrix.supports(Capability::AsyncTimer));
+        let dotnet = find_adapter("dotnet").unwrap();
+        assert_eq!(dotnet.status, AdapterStatus::Implemented);
+        assert!(dotnet.matrix.supports(Capability::AsyncTimer));
         for a in all_adapters() {
             // Every capability in the matrix has an explicit status entry.
             assert_eq!(a.matrix.capabilities.len(), Capability::ALL.len());

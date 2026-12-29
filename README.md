@@ -22,6 +22,7 @@ timefault scenarios list
 timefault validate scenarios/calendar/leap-year.yaml
 timefault run --scenario scenarios/calendar/leap-year.yaml -- pytest tests/
 timefault report latest --format html
+timefault dashboard --output dashboard.html
 timefault replay latest
 ```
 
@@ -39,6 +40,7 @@ explicit about the layers it controls:
 | Timezone | Real IANA rules (gaps, folds, offsets) via `chrono-tz` / `zoneinfo` / `Intl` |
 | Scheduler | Deterministic simulation of cron / interval / delay jobs, retries, timeout, expiry, dedup |
 | Clock rate & drift | Acceleration, slowdown, persistent ppm drift, NTP-style offsets |
+| Cluster | Multi-node simulation: per-node skew, drift, jumps and NTP resynchronisation |
 
 Guarantees:
 
@@ -53,8 +55,11 @@ Guarantees:
 
 ### Build from source
 
-Prerequisites: Rust 1.80+ (stable), and Python 3.9+ / Node.js 18+ for the
-language adapters.
+Prerequisites: Rust 1.80+ (stable) and a C compiler for the bundled SQLite
+(MSVC Build Tools on Windows; `cargo build --no-default-features` builds the
+JSON-file store without one). Language adapters: Python 3.9+, Node.js 18+
+(Node.js 22.15+ for `node:timers/promises` interception), JDK 17+,
+Go 1.21+, .NET 8 SDK.
 
 ```bash
 git clone https://github.com/zandermode/timefault.git
@@ -70,6 +75,7 @@ timefault init                      # writes scenarios/ and timefault.yaml
 timefault scenarios list
 timefault run --scenario scenarios/timezone/dst-spring-forward.yaml
 timefault report latest --format html --output report.html
+timefault dashboard --output dashboard.html
 ```
 
 Engine-only runs (`timefault run --scenario ...`) evaluate every assertion in
@@ -77,12 +83,14 @@ Rust on a deterministic virtual clock. To inject virtual time into your own
 test process, append `-- <command>`:
 
 ```bash
-# Python (with the adapter on PYTHONPATH)
+# Python (with the adapter on PYTHONPATH); add --timefault-patch to transparently
+# patch time.time / time.sleep / datetime.now / asyncio loop time
 export PYTHONPATH="$PWD/adapters/python/timefault-python:$PWD/adapters/python/pytest-timefault"
 timefault run --scenario scenarios/security/token-expiration.yaml -- \
   python -m pytest tests/ -p pytest_timefault
 
-# Node.js
+# Node.js; add --import timefault-node/register (Node >= 22.15) to also intercept
+# node:timers/promises
 timefault run --scenario scenarios/timezone/dst-spring-forward.yaml -- \
   node --test examples/node/dst_scheduler/scheduler.test.js
 ```
@@ -104,6 +112,7 @@ timefault run --scenario <file|id> [--timeout 60s] [--adapter <id>] [--json] [--
 timefault report [latest|<run-id>] [--format json|markdown|junit|html] [--output <file>]
 timefault replay <run-id|latest> [--step N] [--from A --to B] [--json]
 timefault runs [--limit 20]
+timefault dashboard [--output timefault-dashboard.html] [--limit 50] [--json]
 timefault adapters list | inspect <id> [--json]
 timefault capabilities [--adapter <id>] [--json]
 ```
@@ -189,38 +198,53 @@ reported as unsupported when required).
 
 | Capability | engine | Python | Node.js | Rust SDK | Java | Go | .NET |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| wall_clock | yes | yes | yes | yes | planned | planned | planned |
-| wall_clock_rollback | yes | yes | yes | yes | — | — | — |
-| monotonic_clock | yes | yes | yes | yes | — | — | — |
-| timer | yes | partial | yes | yes | — | — | — |
-| async_timer | yes (sim) | — | — | — | — | — | — |
-| timezone_database | yes | yes | yes | yes | — | — | — |
-| calendar | yes | yes | yes | yes | — | — | — |
+| wall_clock | yes | yes | yes | yes | yes | yes | yes |
+| wall_clock_rollback | yes | yes | yes | yes | yes | yes | yes |
+| monotonic_clock | yes | yes | yes | yes | yes | yes | yes |
+| timer | yes | yes | yes | yes | yes | yes | yes |
+| async_timer | yes (sim) | yes (asyncio) | yes (Node 22.15+) | yes (`tokio` feature) | — | — | yes |
+| timezone_database | yes | yes | yes | yes | yes | yes | yes |
+| calendar | yes | yes | yes | yes | yes | yes | yes |
 | scheduler | yes | — | — | yes | — | — | — |
-| clock_rate | yes | yes | yes | yes | — | — | — |
-| timestamp_bounds | yes | yes | yes | yes | — | — | — |
-| deterministic_replay | yes | yes | yes | yes | — | — | — |
+| clock_rate | yes | yes | yes | yes | yes | yes | yes |
+| timestamp_bounds | yes | yes | yes | yes | yes | yes | yes |
+| deterministic_replay | yes | yes | yes | yes | yes | yes | yes |
 
 Honest notes:
 
 - **Python** — `timefault_python.Clock` is an explicit virtual clock (dependency
-  injection). Transparent patching of `time.time` / `datetime.now` is available
-  only when the optional third-party `time-machine` package is installed;
-  `install()` returns `None` and patches nothing when it is missing. asyncio
-  timers are not intercepted.
+  injection). `install()` / `--timefault-patch` transparently patches
+  `time.time`/`time_ns`/`monotonic`/`monotonic_ns`/`sleep`,
+  `datetime.datetime.now/utcnow/today`, `datetime.date.today` and
+  `asyncio.BaseEventLoop.time` in pure Python; `time-machine` is an optional
+  backend. Patching is process-local: names bound before patching, C extensions
+  calling the OS clock and `time.localtime()`/`gmtime()` without arguments are
+  not intercepted. Existing asyncio loops need `patch_loop(clock, loop)`.
 - **Node.js** — `installVirtualClock()` patches global `Date`, `performance.now`,
-  `process.hrtime`, `setTimeout`, `setInterval`, `setImmediate`. It does **not**
-  intercept `node:timers/promises`, native addons or worker threads.
-- **Rust** — dependency injection only (`timefault_sdk::VClock`,
-  `TimerQueue`). `std::time` / `chrono::Utc::now` are not intercepted;
-  `tokio::time` integration is not shipped yet.
-- **Java / Go / .NET** — descriptors exist with `planned` status. Running a
-  scenario with these adapters returns `unsupported` (exit code 3).
+  `process.hrtime`, `setTimeout`, `setInterval`, `setImmediate`.
+  `node --import timefault-node/register` additionally redirects
+  `node:timers/promises` to the virtual clock (requires Node.js >= 22.15).
+  Native addons, worker threads and `Date()` without `new` are not intercepted.
+- **Rust** — dependency injection (`timefault_sdk::VClock`, `TimerQueue`);
+  `std::time` / `chrono::Utc::now` are not intercepted. `tokio::time` works
+  through `tokio_bridge::TokioBridge` behind the `tokio` feature on a paused
+  Tokio runtime (requires Tokio `test-util`).
+- **Java** — `com.timefault.VirtualClock extends java.time.Clock` with virtual
+  timers and `fromEnvironment`. Dependency injection only; no JUnit 5 extension
+  yet; `CompletableFuture.delayed` / `ScheduledExecutorService` are not
+  intercepted.
+- **Go** — `Clock` with `Now`/`NowIn`/`ScheduleAfter`/`ScheduleEvery` and
+  `FromEnvironment`. Dependency injection only; `time.After` / `time.NewTimer`
+  / `time.NewTicker` are not intercepted.
+- **.NET** — `TimeFault.VirtualTimeProvider : TimeProvider` with a virtual
+  `ITimer`; `TimeProvider`-aware async APIs (`Task.Delay(TimeSpan, TimeProvider)`,
+  `PeriodicTimer`) run on the virtual clock. Dependency injection only;
+  `Task.Delay(int)` and `DateTime.UtcNow` still use the system clock.
 
 Run `timefault capabilities` or `timefault adapters inspect python` for the
 machine-readable matrix ([`schemas/capability.schema.json`](schemas/capability.schema.json)).
 
-## Built-in scenarios (20)
+## Built-in scenarios (22)
 
 | Category | Scenarios |
 | --- | --- |
@@ -230,6 +254,7 @@ machine-readable matrix ([`schemas/capability.schema.json`](schemas/capability.s
 | scheduler | `scheduler-retry` |
 | security | `token-expiration` |
 | system | `unix-2038-boundary` |
+| distributed | `clock-skew-cluster`, `ntp-resync-after-jump` |
 
 Every scenario has YAML under [`scenarios/`](scenarios/), schema validation,
 engine assertions and automated tests (see `crates/timefault-runner/tests/`).
@@ -242,10 +267,21 @@ Details: [docs/SCENARIOS.md](docs/SCENARIOS.md).
 - **JSON** — machine-readable result protocol ([`schemas/result.schema.json`](schemas/result.schema.json))
 - **Markdown** — human-readable summary
 - **JUnit XML** — one testcase per step, failures carry expected/actual and reproduce command
-- **HTML** — self-contained dark-theme report (overview, steps, assertions, scheduler attempts, event timeline)
+- **HTML** — self-contained dark-theme report (overview, steps, assertions, scheduler attempts, cluster table, event timeline)
 
-Runs are stored under `.timefault/runs/` together with the scenario source so
-`timefault replay <run-id>` can re-execute and compare the event-stream digest.
+Runs are stored in `.timefault/timefault.db` (SQLite, bundled `rusqlite`)
+together with the scenario source so `timefault replay <run-id>` can
+re-execute and compare the event-stream digest. Building with
+`--no-default-features` uses one JSON file per run under `.timefault/runs/`
+instead.
+
+### Static dashboard
+
+`timefault dashboard --output dashboard.html` exports a single self-contained
+HTML file (inline CSS/JS, embedded run JSON, no network requests, no npm
+build) listing recent runs with overview cards, steps and assertions, event
+timeline, clock history, scheduler attempts, cluster node state and command
+output. It is a static export, not a live server.
 
 ## Demos
 
@@ -266,10 +302,15 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo run --release -p timefault-benchmarks
 
+cargo test -p timefault-sdk --features tokio
+
 PYTHONPATH="adapters/python/timefault-python:adapters/python/pytest-timefault" \
   python -m pytest adapters/python/tests -p pytest_timefault -q
 
 (cd adapters/node && npm test)
+(cd adapters/java && bash run-tests.sh)
+(cd adapters/go && go test ./...)
+(cd adapters/dotnet && dotnet run --project TimeFault.Clock.Tests -v q)
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ADAPTER_DEVELOPMENT.md](docs/ADAPTER_DEVELOPMENT.md)

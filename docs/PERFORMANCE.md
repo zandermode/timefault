@@ -9,18 +9,21 @@ your hardware.
 cargo run --release -p timefault-benchmarks
 ```
 
-## Measured results (v0.1.0)
+## Measured results (v0.1.0 + follow-up milestone)
+
+Measured on Windows 11 x64 (rustc 1.100.1, release profile). Numbers vary by
+run and hardware; rerun the benchmark binary on your machine.
 
 | Benchmark | Result | Notes |
 | --- | --- | --- |
-| `VirtualClock::advance_wall` (uncontended) | ~108 ns/op | integer ns arithmetic + audit event |
-| `VirtualClock::advance_wall` (shared `Arc`, uncontended) | ~114 ns/op | mutex-protected |
+| `VirtualClock::advance_wall` (uncontended) | ~100 ns/op (~9.8M ops/s) | integer ns arithmetic + audit event |
+| `VirtualClock::advance_wall` (shared `Arc`, uncontended) | ~85 ns/op (~11.5M ops/s) | mutex-protected |
 | `wall_now` snapshot | ~17 ns/op | |
-| `monotonic_now` snapshot | ~9 ns/op | |
-| `rewind_wall` | ~99 ns/op | wall only; monotonic untouched |
-| `TimerQueue` schedule + fire, 100 000 timers | ~840 ns/timer (~1.19M timers/s) | O(log n) dual `BTreeMap` + index map |
-| Parse + validate `leap-year.yaml` | ~45 µs | YAML parse + semantic validation |
-| All 20 built-in scenarios, engine-only | ~37 µs/run (~27k runs/s) | includes parse, validate, execute, event digest |
+| `monotonic_now` snapshot | ~10 ns/op | |
+| `rewind_wall` | ~105 ns/op (~9.3M ops/s) | wall only; monotonic untouched |
+| `TimerQueue` schedule + fire, 100 000 timers | ~770 ns/timer (~1.30M timers/s) | O(log n) dual `BTreeMap` + index map |
+| Parse + validate `leap-year.yaml` | ~48 µs | YAML parse + semantic validation |
+| All 22 built-in scenarios, engine-only | ~45 µs/run (~22k runs/s) | includes parse, validate, execute, event digest |
 
 ## Notes
 

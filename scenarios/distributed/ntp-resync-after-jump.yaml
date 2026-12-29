@@ -1,0 +1,92 @@
+schema_version: "1.0"
+scenario:
+  id: ntp-resync-after-jump
+  name: NTP resynchronisation after a clock jump and drift
+  description: >-
+    One replica jumps 2s into the past and another drifts +5% fast for 20
+    real minutes. NTP sync brings them back to true time one node at a time
+    and then cluster-wide; wall clocks step while monotonic clocks keep moving.
+  category: distributed
+  version: 1.0.0
+  tags: [distributed, ntp, jump, drift]
+  runtime_requirements:
+    - wall_clock
+    - wall_clock_rollback
+    - monotonic_clock
+    - clock_rate
+    - deterministic_replay
+  timeout: 30s
+  seed: 22
+environment:
+  timezone: UTC
+  start: "2027-01-01T00:00:00Z"
+cluster:
+  nodes:
+    - id: primary
+    - id: replica-a
+    - id: replica-b
+steps:
+  - id: jump-replica-a
+    description: replica-a jumps 2s backwards; monotonic time is untouched
+    cluster:
+      action: jump
+      node: replica-a
+      duration: -2s
+    assertions:
+      - type: node_skew_at_most
+        node: replica-a
+        max: 2s
+      - type: node_skew_at_least
+        node: replica-a
+        min: -2s
+      - type: node_wall
+        node: replica-a
+        expected: "2026-12-31T23:59:58Z"
+      - type: cluster_max_skew_at_most
+        max: 2s
+  - id: drift-replica-b
+    description: replica-b drifts +5% for 20 real minutes (60s ahead)
+    cluster:
+      action: drift
+      node: replica-b
+      drift_ppm: 50000
+    assertions:
+      - type: node_wall
+        node: replica-b
+        expected: "2027-01-01T00:00:00Z"
+  - id: after-drift
+    after: 20m
+    assertions:
+      - type: node_wall
+        node: replica-b
+        expected: "2027-01-01T00:21:00Z"
+      - type: node_skew_at_least
+        node: replica-b
+        min: 1m
+      - type: node_wall
+        node: replica-a
+        expected: "2027-01-01T00:19:58Z"
+      - type: cluster_max_skew_at_most
+        max: 1m
+  - id: ntp-sync-replica-b
+    cluster:
+      action: ntp_sync
+      node: replica-b
+    assertions:
+      - type: node_skew_at_most
+        node: replica-b
+        max: 0s
+      - type: cluster_max_skew_at_most
+        max: 2s
+  - id: ntp-sync-all
+    cluster:
+      action: ntp_sync
+    assertions:
+      - type: cluster_max_skew_at_most
+        max: 0s
+      - type: node_wall
+        node: primary
+        expected: "2027-01-01T00:20:00Z"
+      - type: node_wall
+        node: replica-b
+        expected: "2027-01-01T00:20:00Z"

@@ -7,6 +7,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use timefault_clock::ClockEvent;
 use timefault_core::Capability;
+use timefault_distributed::NodeSnapshot;
 use timefault_runtime::CommandOutcome;
 use timefault_scheduler::{AttemptRecord, SchedulerSummary};
 
@@ -74,7 +75,8 @@ pub struct EventRecord {
     pub at_monotonic_nanos: u64,
     /// Event kind: `scenario_start`, `step_advance`, `wall_advance`, `wall_rewind`,
     /// `wall_jump`, `wall_set`, `freeze`, `unfreeze`, `rate`, `drift`, `tick`,
-    /// `ntp_offset`, `ntp_sync_delay`, `monotonic_advance`, `assertion`, `command`, `scenario_end`.
+    /// `ntp_offset`, `ntp_sync_delay`, `monotonic_advance`, `cluster`, `assertion`,
+    /// `command`, `command_exit`, `scenario_end`.
     pub kind: String,
     pub detail: serde_json::Value,
 }
@@ -110,6 +112,13 @@ pub struct SchedulerReport {
     pub duplicate_slots: u32,
 }
 
+/// Final state of the multi-node cluster simulation, when the scenario
+/// defines a `cluster`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClusterReport {
+    pub nodes: Vec<NodeSnapshot>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunRecord {
     pub schema_version: String,
@@ -126,6 +135,8 @@ pub struct RunRecord {
     pub steps: Vec<StepResult>,
     pub clock_history: Vec<ClockEvent>,
     pub scheduler: Option<SchedulerReport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<ClusterReport>,
     pub command: Option<CommandOutcome>,
     pub failure_step: Option<String>,
     pub error: Option<String>,

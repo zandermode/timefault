@@ -19,6 +19,9 @@ pub struct ScenarioDocument {
     pub clock: ClockConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheduler: Option<SchedulerConfig>,
+    /// Optional multi-node clock simulation (per-node skew, drift, NTP sync).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<ClusterConfig>,
     pub steps: Vec<Step>,
 }
 
@@ -122,8 +125,73 @@ pub struct Step {
     pub wall_clock: Option<WallAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monotonic_clock: Option<MonoAction>,
+    /// Optional multi-node cluster action (requires a top-level `cluster`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<ClusterAction>,
     #[serde(default)]
     pub assertions: Vec<Assertion>,
+}
+
+/// Multi-node clock simulation configuration.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ClusterConfig {
+    pub nodes: Vec<NodeSpec>,
+}
+
+fn default_rate() -> f64 {
+    1.0
+}
+
+/// One node of a simulated cluster. Each node has its own virtual wall and
+/// monotonic clock; skew is measured against the cluster's true time.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct NodeSpec {
+    pub id: String,
+    /// Initial wall offset relative to true time (signed duration, e.g. `500ms`, `-2s`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<String>,
+    /// Persistent drift in parts per million.
+    #[serde(default)]
+    pub drift_ppm: i64,
+    /// Rate multiplier for real elapsed time (1.0 = real time).
+    #[serde(default = "default_rate")]
+    pub rate: f64,
+}
+
+/// Per-node cluster actions.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ClusterAction {
+    /// Instantaneous signed wall jump on one node; monotonic is untouched.
+    Jump {
+        node: String,
+        duration: String,
+    },
+    /// Simulated NTP step: set the node's wall clock (or all nodes when
+    /// `node` is omitted) to true time. Monotonic clocks are untouched.
+    NtpSync {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node: Option<String>,
+    },
+    /// Change a node's persistent drift.
+    Drift {
+        node: String,
+        drift_ppm: i64,
+    },
+    /// Change a node's rate multiplier.
+    Rate {
+        node: String,
+        rate: f64,
+    },
+    /// Freeze a node (its clock stops advancing during real-time advances).
+    Freeze {
+        node: String,
+    },
+    Unfreeze {
+        node: String,
+    },
 }
 
 /// Wall-clock fault injection actions.
@@ -260,6 +328,14 @@ pub enum Assertion {
     },
     /// Upper bound on executions of a job.
     SchedulerMaxExecutions { job: String, max: u32 },
+    /// Wall time of a cluster node equals `expected` (RFC 3339).
+    NodeWall { node: String, expected: String },
+    /// Absolute skew of a cluster node (node wall minus true time) is at most `max`.
+    NodeSkewAtMost { node: String, max: String },
+    /// Signed skew of a cluster node is at least `min` (e.g. `-2s`).
+    NodeSkewAtLeast { node: String, min: String },
+    /// Absolute skew of every cluster node is at most `max`.
+    ClusterMaxSkewAtMost { max: String },
 }
 
 /// Simulated scheduler configuration (evaluated deterministically on the

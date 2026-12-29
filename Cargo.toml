@@ -5,6 +5,7 @@ members = [
     "crates/timefault-clock",
     "crates/timefault-timezone",
     "crates/timefault-scenario",
+    "crates/timefault-distributed",
     "crates/timefault-scheduler",
     "crates/timefault-runtime",
     "crates/timefault-runner",

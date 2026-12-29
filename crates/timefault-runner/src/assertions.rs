@@ -4,7 +4,10 @@
 use chrono::{DateTime, Datelike, SecondsFormat, Utc};
 use chrono_tz::Tz;
 use timefault_clock::{ClockEvent, ClockSnapshot};
-use timefault_scenario::{parse_non_negative_duration, Assertion, ResolutionKind};
+use timefault_distributed::ClusterSim;
+use timefault_scenario::{
+    format_nanos, parse_duration, parse_non_negative_duration, parse_utc, Assertion, ResolutionKind,
+};
 use timefault_scheduler::SchedulerSim;
 use timefault_timezone::calendar;
 use timefault_timezone::{
@@ -63,6 +66,7 @@ pub fn evaluate_assertion(
     history: &[ClockEvent],
     env_tz: Tz,
     sim: Option<&SchedulerSim>,
+    cluster: Option<&ClusterSim>,
 ) -> AssertionResult {
     match assertion {
         Assertion::LocalTimeValid { timezone, local } => {
@@ -600,6 +604,124 @@ pub fn evaluate_assertion(
                 }
             }
         },
+        Assertion::NodeWall { node, expected } => {
+            let at = "node_wall";
+            match cluster {
+                None => fail(
+                    at,
+                    expected.clone(),
+                    "no cluster".into(),
+                    "scenario has no cluster simulation",
+                ),
+                Some(c) => match (c.node_wall(node), parse_utc(expected)) {
+                    (Ok(actual), Ok(exp)) => {
+                        if actual == exp {
+                            ok(at, fmt_utc(exp), fmt_utc(actual))
+                        } else {
+                            fail(
+                                at,
+                                fmt_utc(exp),
+                                fmt_utc(actual),
+                                format!("node `{node}` wall time differs from expected"),
+                            )
+                        }
+                    }
+                    (Err(e), _) => fail(at, expected.clone(), "error".into(), e.message),
+                    (_, Err(e)) => fail(at, expected.clone(), "error".into(), e.message),
+                },
+            }
+        }
+        Assertion::NodeSkewAtMost { node, max } => {
+            let at = "node_skew_at_most";
+            match cluster {
+                None => fail(
+                    at,
+                    format!("|skew| <= {max}"),
+                    "no cluster".into(),
+                    "scenario has no cluster simulation",
+                ),
+                Some(c) => match (c.skew_nanos(node), parse_non_negative_duration(max)) {
+                    (Ok(skew), Ok(limit)) => {
+                        let limit_ns = limit.num_nanoseconds().unwrap_or(i64::MAX);
+                        if skew.abs() <= limit_ns {
+                            ok(at, format!("|skew| <= {max}"), format_nanos(skew))
+                        } else {
+                            fail(
+                                at,
+                                format!("|skew| <= {max}"),
+                                format_nanos(skew),
+                                format!("node `{node}` skew exceeds {max}"),
+                            )
+                        }
+                    }
+                    (Err(e), _) | (_, Err(e)) => {
+                        fail(at, format!("|skew| <= {max}"), "error".into(), e.message)
+                    }
+                },
+            }
+        }
+        Assertion::NodeSkewAtLeast { node, min } => {
+            let at = "node_skew_at_least";
+            match cluster {
+                None => fail(
+                    at,
+                    format!("skew >= {min}"),
+                    "no cluster".into(),
+                    "scenario has no cluster simulation",
+                ),
+                Some(c) => match (c.skew_nanos(node), parse_duration(min)) {
+                    (Ok(skew), Ok(floor)) => {
+                        let floor_ns = floor.num_nanoseconds().unwrap_or(i64::MIN);
+                        if skew >= floor_ns {
+                            ok(at, format!("skew >= {min}"), format_nanos(skew))
+                        } else {
+                            fail(
+                                at,
+                                format!("skew >= {min}"),
+                                format_nanos(skew),
+                                format!("node `{node}` skew is below {min}"),
+                            )
+                        }
+                    }
+                    (Err(e), _) | (_, Err(e)) => {
+                        fail(at, format!("skew >= {min}"), "error".into(), e.message)
+                    }
+                },
+            }
+        }
+        Assertion::ClusterMaxSkewAtMost { max } => {
+            let at = "cluster_max_skew_at_most";
+            match cluster {
+                None => fail(
+                    at,
+                    format!("max |skew| <= {max}"),
+                    "no cluster".into(),
+                    "scenario has no cluster simulation",
+                ),
+                Some(c) => match parse_non_negative_duration(max) {
+                    Ok(limit) => {
+                        let limit_ns = limit.num_nanoseconds().unwrap_or(i64::MAX);
+                        let actual = c.max_abs_skew_nanos();
+                        if actual <= limit_ns {
+                            ok(at, format!("max |skew| <= {max}"), format_nanos(actual))
+                        } else {
+                            fail(
+                                at,
+                                format!("max |skew| <= {max}"),
+                                format_nanos(actual),
+                                "cluster skew exceeds limit",
+                            )
+                        }
+                    }
+                    Err(e) => fail(
+                        at,
+                        format!("max |skew| <= {max}"),
+                        "error".into(),
+                        e.message,
+                    ),
+                },
+            }
+        }
     }
 }
 
@@ -635,6 +757,7 @@ mod tests {
             &[],
             tz,
             None,
+            None,
         );
         assert!(r.passed, "{r:?}");
     }
@@ -656,6 +779,7 @@ mod tests {
             &snap,
             &history,
             Tz::UTC,
+            None,
             None,
         );
         assert!(!r.passed, "snapshot monotonic (0) < history (1s) must fail");

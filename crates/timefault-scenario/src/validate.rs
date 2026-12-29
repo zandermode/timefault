@@ -113,6 +113,45 @@ impl ScenarioDocument {
         if self.steps.len() > MAX_STEPS {
             push("/steps", format!("too many steps (max {MAX_STEPS})"));
         }
+        // --- cluster ---
+        let mut node_ids = BTreeSet::new();
+        if let Some(cluster) = &self.cluster {
+            if cluster.nodes.is_empty() {
+                push(
+                    "/cluster/nodes",
+                    "cluster must define at least one node".into(),
+                );
+            }
+            for (i, node) in cluster.nodes.iter().enumerate() {
+                let base = format!("/cluster/nodes/{i}");
+                if node.id.trim().is_empty() {
+                    push(&format!("{base}/id"), "node id must not be empty".into());
+                } else if !node_ids.insert(node.id.clone()) {
+                    push(
+                        &format!("{base}/id"),
+                        format!("duplicate node id `{}`", node.id),
+                    );
+                }
+                if let Some(off) = &node.offset {
+                    if let Err(e) = parse_duration(off) {
+                        push(&format!("{base}/offset"), e.message);
+                    }
+                }
+                if !(-999_999..=1_000_000).contains(&node.drift_ppm) {
+                    push(
+                        &format!("{base}/drift_ppm"),
+                        "drift_ppm must be within -999999..=1000000".into(),
+                    );
+                }
+                if !node.rate.is_finite() || node.rate < 0.0 {
+                    push(
+                        &format!("{base}/rate"),
+                        "rate must be a finite number >= 0".into(),
+                    );
+                }
+            }
+        }
+
         let mut step_ids = BTreeSet::new();
         for (i, step) in self.steps.iter().enumerate() {
             let base = format!("/steps/{i}");
@@ -145,11 +184,28 @@ impl ScenarioDocument {
                     MonoAction::Freeze | MonoAction::Unfreeze => {}
                 }
             }
+            if let Some(action) = &step.cluster {
+                if self.cluster.is_none() {
+                    push(
+                        &format!("{base}/cluster"),
+                        "cluster action requires a top-level `cluster` definition".into(),
+                    );
+                }
+                validate_cluster_action(
+                    &format!("{base}/cluster"),
+                    action,
+                    self.cluster.is_some(),
+                    &node_ids,
+                    &mut push,
+                );
+            }
             for (j, assertion) in step.assertions.iter().enumerate() {
                 validate_assertion(
                     &format!("{base}/assertions/{j}"),
                     assertion,
                     env_tz,
+                    self.cluster.is_some(),
+                    &node_ids,
                     &mut push,
                 );
             }
@@ -292,10 +348,77 @@ fn validate_wall_action<F: FnMut(&str, String)>(base: &str, action: &WallAction,
     }
 }
 
+fn check_node<F: FnMut(&str, String)>(
+    node: &str,
+    path: &str,
+    has_cluster: bool,
+    node_ids: &BTreeSet<String>,
+    push: &mut F,
+) {
+    if !has_cluster {
+        push(
+            path,
+            format!("node `{node}` referenced but the scenario has no top-level `cluster`"),
+        );
+    } else if !node_ids.contains(node) {
+        push(path, format!("unknown cluster node `{node}`"));
+    }
+}
+
+fn validate_cluster_action<F: FnMut(&str, String)>(
+    base: &str,
+    action: &ClusterAction,
+    has_cluster: bool,
+    node_ids: &BTreeSet<String>,
+    push: &mut F,
+) {
+    match action {
+        ClusterAction::Jump { node, duration } => {
+            check_node(node, &format!("{base}/node"), has_cluster, node_ids, push);
+            if let Err(e) = parse_duration(duration) {
+                push(&format!("{base}/duration"), e.message);
+            }
+        }
+        ClusterAction::NtpSync { node } => {
+            if let Some(n) = node {
+                check_node(n, &format!("{base}/node"), has_cluster, node_ids, push);
+            } else if !has_cluster {
+                push(
+                    base,
+                    "cluster ntp_sync requires a top-level `cluster` definition".into(),
+                );
+            }
+        }
+        ClusterAction::Drift { node, drift_ppm } => {
+            check_node(node, &format!("{base}/node"), has_cluster, node_ids, push);
+            if !(-999_999..=1_000_000).contains(drift_ppm) {
+                push(
+                    &format!("{base}/drift_ppm"),
+                    "drift_ppm must be within -999999..=1000000".into(),
+                );
+            }
+        }
+        ClusterAction::Rate { node, rate } => {
+            check_node(node, &format!("{base}/node"), has_cluster, node_ids, push);
+            if !rate.is_finite() || *rate < 0.0 {
+                push(
+                    &format!("{base}/rate"),
+                    "rate must be a finite number >= 0".into(),
+                );
+            }
+        }
+        ClusterAction::Freeze { node } | ClusterAction::Unfreeze { node } => {
+            check_node(node, &format!("{base}/node"), has_cluster, node_ids, push);
+        }
+    }
+}
+
 fn validate_assertion<F: FnMut(&str, String)>(
     base: &str,
     a: &Assertion,
     env_tz: Option<Tz>,
+    has_cluster: bool,
+    node_ids: &BTreeSet<String>,
     push: &mut F,
 ) {
     let tz_ok = |name: &Option<String>, path: &str, push: &mut F| -> Option<Tz> {
@@ -408,6 +531,32 @@ fn validate_assertion<F: FnMut(&str, String)>(
             }
         }
         Assertion::SchedulerNoDuplicates { .. } => {}
+        Assertion::NodeWall { node, expected } => {
+            check_node(node, &format!("{base}/node"), has_cluster, node_ids, push);
+            if DateTime::parse_from_rfc3339(expected).is_err() {
+                push(
+                    &format!("{base}/expected"),
+                    format!("invalid RFC 3339 instant `{expected}`"),
+                );
+            }
+        }
+        Assertion::NodeSkewAtMost { node, max } => {
+            check_node(node, &format!("{base}/node"), has_cluster, node_ids, push);
+            if let Err(e) = parse_non_negative_duration(max) {
+                push(&format!("{base}/max"), e.message);
+            }
+        }
+        Assertion::NodeSkewAtLeast { node, min } => {
+            check_node(node, &format!("{base}/node"), has_cluster, node_ids, push);
+            if let Err(e) = parse_duration(min) {
+                push(&format!("{base}/min"), e.message);
+            }
+        }
+        Assertion::ClusterMaxSkewAtMost { max } => {
+            if let Err(e) = parse_non_negative_duration(max) {
+                push(&format!("{base}/max"), e.message);
+            }
+        }
     }
 }
 

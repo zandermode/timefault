@@ -79,6 +79,17 @@ const BUILTINS: &[BuiltinScenario] = &[
         Scheduler,
         "scheduler/scheduler-retry.yaml"
     ),
+    // Distributed
+    scenario!(
+        "clock-skew-cluster",
+        Distributed,
+        "distributed/clock-skew-cluster.yaml"
+    ),
+    scenario!(
+        "ntp-resync-after-jump",
+        Distributed,
+        "distributed/ntp-resync-after-jump.yaml"
+    ),
 ];
 
 pub fn builtin_scenarios() -> &'static [BuiltinScenario] {

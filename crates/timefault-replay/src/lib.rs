@@ -7,7 +7,7 @@
 //! must not be advertised as full application-level deterministic replay.
 
 use serde::{Deserialize, Serialize};
-use timefault_core::{ErrorCode, Result, TimeFaultError};
+use timefault_core::Result;
 use timefault_report::RunStore;
 use timefault_runner::{execute_scenario, EventRecord, RunOptions};
 use timefault_scenario::load_scenario;
@@ -31,27 +31,14 @@ pub struct ReplayOutcome {
     pub scope_note: String,
 }
 
-/// Load the scenario source stored next to a run.
+/// Load the scenario source stored with a run.
 pub fn load_run_scenario(store: &RunStore, run_id: &str) -> Result<String> {
-    let path = store.runs_dir().join(format!("{run_id}.scenario.yaml"));
-    std::fs::read_to_string(&path).map_err(|_| {
-        TimeFaultError::new(
-            ErrorCode::NotFound,
-            format!(
-                "scenario source for run `{run_id}` was not saved at {}; replay needs the original scenario file",
-                path.display()
-            ),
-        )
-    })
+    store.load_scenario_source(run_id)
 }
 
-/// Save the scenario source next to a run record so it can be replayed later.
+/// Save the scenario source with a run record so it can be replayed later.
 pub fn save_run_scenario(store: &RunStore, run_id: &str, scenario_source: &str) -> Result<()> {
-    std::fs::create_dir_all(store.runs_dir())
-        .map_err(|e| TimeFaultError::io(format!("cannot create runs dir: {e}")))?;
-    let path = store.runs_dir().join(format!("{run_id}.scenario.yaml"));
-    std::fs::write(&path, scenario_source)
-        .map_err(|e| TimeFaultError::io(format!("cannot save scenario source: {e}")))
+    store.save_scenario_source(run_id, scenario_source)
 }
 
 /// Replay a recorded run and return the comparison plus an event window.

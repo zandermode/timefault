@@ -31,6 +31,10 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test workspace
         run: cargo test --workspace
+      - name: Test Rust SDK tokio bridge
+        run: cargo test -p timefault-sdk --features tokio
+      - name: Test JSON-file store backend (no default features)
+        run: cargo test -p timefault-report --no-default-features
       - name: Build release CLI
         run: cargo build --release -p timefault-cli
       - name: CLI smoke test
@@ -42,6 +46,8 @@ jobs:
           "$BIN" validate scenarios/calendar/leap-year.yaml
           "$BIN" run --scenario scenarios/calendar/leap-year.yaml --no-store
           "$BIN" run --scenario scenarios/scheduler/scheduler-retry.yaml --no-store
+          "$BIN" run --scenario scenarios/distributed/clock-skew-cluster.yaml --no-store
+          "$BIN" run --scenario scenarios/distributed/ntp-resync-after-jump.yaml --no-store
       - name: Upload HTML report
         if: matrix.os == 'ubuntu-latest'
         shell: bash
@@ -52,6 +58,8 @@ jobs:
           ./target/release/timefault report latest --format junit --output artifacts/leap-year.junit.xml
           ./target/release/timefault report latest --format json --output artifacts/leap-year.json
           ./target/release/timefault report latest --format markdown --output artifacts/leap-year.md
+          ./target/release/timefault run --scenario scenarios/distributed/clock-skew-cluster.yaml
+          ./target/release/timefault dashboard --output artifacts/dashboard.html
       - uses: actions/upload-artifact@v4
         if: matrix.os == 'ubuntu-latest'
         with:
@@ -94,6 +102,42 @@ jobs:
         run: npm test
       - name: Demo B (DST scheduler)
         run: node --test examples/node/dst_scheduler/scheduler.test.js
+
+  java:
+    name: Java adapter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Adapter tests
+        run: bash adapters/java/run-tests.sh
+
+  go:
+    name: Go adapter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.21'
+          cache: false
+      - name: Adapter tests
+        working-directory: adapters/go
+        run: go test ./...
+
+  dotnet:
+    name: .NET adapter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Adapter tests
+        run: dotnet run --project adapters/dotnet/TimeFault.Clock.Tests -v q
 
   demos:
     name: Demos via CLI
@@ -146,5 +190,25 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python -m pip install --upgrade pip pyyaml jsonschema referencing
       - name: Validate schema files are JSON
         run: python -c "import json,glob; [json.load(open(f, encoding='utf-8')) for f in glob.glob('schemas/*.json')]; print('schemas ok')"
+      - name: Validate every scenario YAML against the scenario schema
+        shell: bash
+        run: |
+          python - <<'PY'
+          import glob, json, yaml
+          from jsonschema import Draft202012Validator
+          schema = json.load(open('schemas/scenario.schema.json', encoding='utf-8'))
+          validator = Draft202012Validator(schema)
+          files = sorted(glob.glob('scenarios/**/*.yaml', recursive=True))
+          bad = 0
+          for f in files:
+              doc = yaml.safe_load(open(f, encoding='utf-8'))
+              errs = list(validator.iter_errors(doc))
+              if errs:
+                  bad += 1
+                  print('INVALID', f, [e.message for e in errs[:3]])
+          print(f'validated {len(files)} scenario files, {bad} invalid')
+          raise SystemExit(1 if bad or not files else 0)
+          PY

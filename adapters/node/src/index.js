@@ -28,6 +28,13 @@ const INT32_MIN = -2147483648;
 
 const RealDate = globalThis.Date;
 
+let activeClock = null;
+
+/** The clock most recently installed with `installVirtualClock`, or null. */
+export function activeClockOrNull() {
+  return activeClock;
+}
+
 /** Parse an RFC 3339 instant into nanoseconds since the Unix epoch (BigInt). */
 export function parseRfc3339ToNanos(value) {
   const ms = RealDate.parse(value);
@@ -367,6 +374,7 @@ export function installVirtualClock(clock = null, options = {}) {
     patchPerformance = true,
     patchHrtime = true,
   } = options;
+  activeClock = active;
 
   const originals = {};
   const saved = (obj, key) => {
@@ -436,6 +444,7 @@ export function installVirtualClock(clock = null, options = {}) {
       }
     }
     active._timers.clear();
+    if (activeClock === active) activeClock = null;
   };
 
   return { clock: active, uninstall, restore: uninstall };
@@ -451,6 +460,7 @@ export function loadProtocol(env = process.env) {
 export default {
   VirtualClock,
   installVirtualClock,
+  activeClockOrNull,
   loadProtocol,
   parseRfc3339ToNanos,
 };

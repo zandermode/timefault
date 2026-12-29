@@ -93,8 +93,14 @@ fn unsupported_capability_is_reported_not_skipped() {
 }
 
 #[test]
-fn planned_adapter_is_unsupported() {
-    let doc = load_scenario(include_str!("../../../scenarios/calendar/leap-year.yaml")).unwrap();
+fn adapter_without_required_capability_is_unsupported() {
+    // Java supports wall clocks and timers but not the engine-level scheduler
+    // capability; a scheduler scenario run through it must be reported as
+    // unsupported rather than silently skipped.
+    let doc = load_scenario(include_str!(
+        "../../../scenarios/scheduler/scheduler-retry.yaml"
+    ))
+    .unwrap();
     let opts = RunOptions {
         command: None,
         adapter: Some("java".into()),
@@ -103,7 +109,15 @@ fn planned_adapter_is_unsupported() {
     };
     let rec = execute_scenario(&doc, &opts).unwrap();
     assert_eq!(rec.status, RunStatus::Unsupported);
-    assert!(!rec.adapter.missing_capabilities.is_empty());
+    assert!(rec
+        .adapter
+        .missing_capabilities
+        .contains(&Capability::Scheduler));
+
+    // A calendar scenario only needs capabilities Java implements.
+    let cal = load_scenario(include_str!("../../../scenarios/calendar/leap-year.yaml")).unwrap();
+    let rec = execute_scenario(&cal, &opts).unwrap();
+    assert_eq!(rec.status, RunStatus::Passed);
 }
 
 #[test]

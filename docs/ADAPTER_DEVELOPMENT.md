@@ -73,13 +73,33 @@ Reference implementations:
 
 - `adapters/python/timefault-python` — `Clock` with `advance`, `rewind_wall`,
   `set_wall`, `jump_wall`, `advance_monotonic`, `freeze`, `set_rate`,
-  `set_drift_ppm`, `tick`, `sleep`, `fits_int32`. Optional transparent backend
-  via `time-machine`; `install()` returns `None` when it is absent.
+  `set_drift_ppm`, `tick`, `sleep`, `fits_int32`. `install(clock, backend=...)`
+  returns a `PatchHandle` (or context manager) using the pure-Python patcher by
+  default (`time.time`/`time_ns`/`monotonic`/`monotonic_ns`/`sleep`,
+  `datetime.datetime.now/utcnow/today`, `datetime.date.today`,
+  `asyncio.BaseEventLoop.time`); `backend="time-machine"` is optional and
+  returns `None` when that package is absent. `patch_loop(clock, loop)` patches
+  an already running asyncio loop.
 - `adapters/python/pytest-timefault` — fixtures `timefault_clock` / `tf_clock`,
-  options `--timefault-now`, `--timefault-tz`, `--timefault-patch`.
+  options `--timefault-now`, `--timefault-tz`, `--timefault-patch` (pure-Python
+  patching) and `--timefault-patch-backend {patch,time-machine,auto}`.
 - `adapters/node` — `VirtualClock`, `installVirtualClock()` patching `Date`,
   `performance.now`, `process.hrtime`, global timers; timers fire at exact due
-  instants in `(due, insertion)` order.
+  instants in `(due, insertion)` order. `node --import timefault-node/register`
+  redirects `node:timers/promises` to the virtual clock (Node >= 22.15).
+- `adapters/java` — `com.timefault.VirtualClock extends java.time.Clock` with
+  virtual `scheduleAfter`/`scheduleEvery` timers and `fromEnvironment`.
+- `adapters/go` — package `github.com/zandermode/timefault/adapters/go/timefault`:
+  `Clock` with `Now`/`NowIn`/`ScheduleAfter`/`ScheduleEvery` and
+  `FromEnvironment`; callbacks run with the clock lock released.
+- `adapters/dotnet` — `TimeFault.Clock` (`net8.0`): `TimeFault.VirtualTimeProvider
+  : TimeProvider` with virtual `ITimer` (`Change`/`Dispose`/`DisposeAsync`) and
+  `TimeProvider`-aware async timers.
+
+The Rust SDK additionally ships `timefault_sdk::tokio_bridge::TokioBridge`
+behind the `tokio` feature: construct it with `new_paused(clock)` (or
+`new(clock)` on an already paused runtime), then `advance(by).await`,
+`sync().await`, `rewind_wall`, `jump_wall`, `freeze`, `unfreeze`.
 
 ## 4. Implementing a new language adapter
 
@@ -87,10 +107,11 @@ Reference implementations:
    support initially.
 2. Implement the clock using the language's dependency-injection idiom where
    possible:
-   - Java: `java.time.Clock` subclass + JUnit 5 extension.
+   - Java: `java.time.Clock` subclass (see `adapters/java`).
    - Go: `Clock` interface (`Now`, `Since`, `After`, `NewTimer`, `NewTicker`)
-     plus a `testing` helper.
-   - .NET: `TimeProvider` / `FakeTimeProvider` integration.
+     plus a `testing` helper (see `adapters/go`).
+   - .NET: `TimeProvider` / `FakeTimeProvider` integration (see
+     `adapters/dotnet`).
 3. Add tests mirroring the Python/Node suites.
 4. Flip `status` to `Partial`/`Implemented` and mark each capability with its
    real note. Never claim process-wide interception without tests proving it.
@@ -100,7 +121,14 @@ Reference implementations:
 
 ```bash
 cargo test --workspace
+cargo test -p timefault-sdk --features tokio
+
 PYTHONPATH="adapters/python/timefault-python:adapters/python/pytest-timefault" \
   python -m pytest adapters/python/tests -p pytest_timefault -q
+
 (cd adapters/node && npm test)
+
+(cd adapters/java && bash run-tests.sh)
+(cd adapters/go && go test ./...)
+(cd adapters/dotnet && dotnet run --project TimeFault.Clock.Tests -v q)
 ```

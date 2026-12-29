@@ -14,6 +14,7 @@ durations, offsets, step id uniqueness, duplicate job ids).
 | `environment` | yes | `timezone` (IANA), `start` (RFC 3339 with offset), optional `monotonic_start` |
 | `clock` | no | `wall_clock` / `monotonic_clock`: `virtual` (default) or `system` (diagnostic only) |
 | `scheduler` | no | Deterministic scheduler simulation jobs |
+| `cluster` | no | Multi-node clock simulation (`nodes` with per-node offsets, drift, rate) |
 | `steps` | yes | Non-empty list of steps, executed in document order |
 
 ### `scenario`
@@ -49,6 +50,7 @@ values.
 | `description` | Human-readable note |
 | `wall_clock` | One wall action |
 | `monotonic_clock` | One monotonic action |
+| `cluster` | One cluster action (requires a top-level `cluster` block) |
 | `assertions` | List of assertions evaluated after the actions |
 
 `after` advances **both** wall and monotonic clocks (it is real elapsed time).
@@ -72,6 +74,45 @@ Rollback actions do not rewind the step timeline.
 ### Monotonic actions (`monotonic_clock.action`)
 
 `advance` (`duration`), `freeze`, `unfreeze`.
+
+## Cluster simulation
+
+A scenario may declare a simulated multi-node cluster. Each node owns an
+independent virtual wall and monotonic clock; **true time** is the cluster
+reference (`environment.start` plus real elapsed time, advanced by `after`),
+and node skew is `node wall - true time` (positive = node is ahead).
+
+```yaml
+cluster:
+  nodes:
+    - id: api                    # unique id, ^[a-zA-Z0-9_-]{1,64}$
+    - id: worker
+      offset: 5s                 # initial signed wall offset from true time
+      drift_ppm: 100000          # persistent drift in parts per million
+      rate: 1.0                  # rate multiplier for real elapsed time (default 1.0)
+    - id: cache
+      offset: -3s
+```
+
+Node fields: `id` (required, unique), `offset` (signed duration, default
+`0s`), `drift_ppm` (-999999..=1000000, default 0), `rate` (>= 0, default 1.0).
+At most 64 nodes. When a scenario defines `cluster`, each step's `after`
+advances every node's clock by the real elapsed time scaled by its rate and
+drift (frozen nodes do not move; their skew decreases).
+
+### Cluster actions (`step.cluster.action`)
+
+| Action | Fields | Effect |
+| --- | --- | --- |
+| `jump` | `node`, `duration` (signed) | Instantaneous wall jump on one node; monotonic untouched |
+| `ntp_sync` | optional `node` | Simulated NTP step: set the node's wall clock (or every node when `node` is omitted) to true time; monotonic untouched |
+| `drift` | `node`, `drift_ppm` | Change the node's persistent drift |
+| `rate` | `node`, `rate` | Change the node's rate multiplier |
+| `freeze` / `unfreeze` | `node` | Stop/resume the node's clock during real-time advances |
+
+Cluster actions are virtual and never touch the host clock or NTP. Each action
+is recorded as an event of kind `cluster`; the final node state is stored in
+the run record (`cluster.nodes`) and shown in Markdown/HTML/dashboard reports.
 
 ## Assertions
 
@@ -100,6 +141,13 @@ Rollback actions do not rewind the step timeline.
 | `scheduler_attempts` | `job`, `expected` | All attempts including failures/timeouts/expired |
 | `scheduler_no_duplicates` | optional `job` | No slot executed twice |
 | `scheduler_max_executions` | `job`, `max` | Executions <= max |
+| `node_wall` | `node`, `expected` (RFC 3339) | Node's wall clock equals expected instant |
+| `node_skew_at_most` | `node`, `max` (non-negative duration) | Absolute skew of the node <= max |
+| `node_skew_at_least` | `node`, `min` (signed duration) | Signed skew of the node >= min |
+| `cluster_max_skew_at_most` | `max` (non-negative duration) | Absolute skew of every node <= max |
+
+Cluster assertions require a top-level `cluster` block and a known node id
+(validated at load time with a JSON-pointer path).
 
 ## Scheduler simulation
 

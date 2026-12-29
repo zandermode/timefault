@@ -15,6 +15,7 @@ use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use timefault_clock::{datetime_to_nanos, Clock, ClockSnapshot, VirtualClock};
 use timefault_core::{Capability, CapabilityMatrix, CapabilityStatus, ErrorCode, TimeFaultError};
+use timefault_distributed::ClusterSim;
 use timefault_runtime::{
     detect_adapter_for_command, find_adapter, run_command, AdapterStatus, CommandSpec,
 };
@@ -166,6 +167,7 @@ pub fn execute_scenario(
             steps: Vec::new(),
             clock_history: Vec::new(),
             scheduler: None,
+            cluster: None,
             command: None,
             failure_step: None,
             error: Some(format!(
@@ -186,6 +188,11 @@ pub fn execute_scenario(
         Some(SchedulerSim::new(cfg, env_tz, start_wall)?)
     } else {
         None
+    };
+
+    let mut cluster = match &doc.cluster {
+        Some(cfg) => Some(ClusterSim::new(start_wall, cfg)?),
+        None => None,
     };
 
     let mut log = EventLog::new();
@@ -219,6 +226,9 @@ pub fn execute_scenario(
 
         if after > chrono::Duration::zero() {
             clock.advance_wall(after)?;
+            if let Some(c) = cluster.as_mut() {
+                c.advance_real(after)?;
+            }
             elapsed_nanos += after.num_nanoseconds().unwrap_or(0);
             let snap = clock.snapshot();
             log.push(
@@ -243,13 +253,44 @@ pub fn execute_scenario(
         if let Some(action) = &step.monotonic_clock {
             apply_mono_action(action, &clock, &mut sim, &mut log, &step_id)?;
         }
+        // Cluster actions (multi-node clock simulation)
+        if let Some(action) = &step.cluster {
+            let snap = clock.snapshot();
+            match cluster.as_mut() {
+                Some(c) => {
+                    let effect = c.apply(action)?;
+                    log.push(
+                        Some(&step_id),
+                        &snap,
+                        "cluster",
+                        serde_json::json!({
+                            "action": effect.action,
+                            "nodes": effect.nodes,
+                            "detail": effect.detail,
+                        }),
+                    );
+                }
+                None => {
+                    return Err(TimeFaultError::new(
+                        ErrorCode::Validation,
+                        "cluster action requires a top-level `cluster` definition",
+                    ));
+                }
+            }
+        }
 
         let snap = clock.snapshot();
         let history = clock.history();
         let mut results = Vec::new();
         for assertion in &step.assertions {
-            let r =
-                assertions::evaluate_assertion(assertion, &snap, &history, env_tz, sim.as_ref());
+            let r = assertions::evaluate_assertion(
+                assertion,
+                &snap,
+                &history,
+                env_tz,
+                sim.as_ref(),
+                cluster.as_ref(),
+            );
             log.push(
                 Some(&step_id),
                 &snap,
@@ -393,6 +434,9 @@ pub fn execute_scenario(
         records: s.records().to_vec(),
         duplicate_slots: s.duplicate_slots(),
     });
+    let cluster_report = cluster.as_ref().map(|c| ClusterReport {
+        nodes: c.snapshot(),
+    });
 
     let digest = RunRecord::compute_event_digest(&log.events);
     let duration_ms = wall_clock_start.elapsed().as_millis();
@@ -412,6 +456,7 @@ pub fn execute_scenario(
         steps,
         clock_history: clock.history(),
         scheduler: scheduler_report,
+        cluster: cluster_report,
         command: command_outcome,
         failure_step,
         error,

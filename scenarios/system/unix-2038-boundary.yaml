@@ -10,7 +10,7 @@ scenario:
     virtual clock; the host system clock is never changed.
   category: system
   version: "1.0.0"
-  tags: [2038, overflow, unix-timestamp, boundary]
+  tags: ["2038", overflow, unix-timestamp, boundary]
   runtime_requirements: [wall_clock, monotonic_clock, timestamp_bounds]
   timeout: "30s"
   seed: 18

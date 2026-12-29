@@ -118,7 +118,7 @@ fn main() {
     let runs = rounds as usize * docs.len();
     println!(
         "{:<48} {:>15.0} ns/run     {:>12.0} runs/s",
-        "runner: all 20 built-in scenarios (engine)",
+        &format!("runner: all {} built-in scenarios (engine)", docs.len()),
         elapsed.as_nanos() as f64 / runs as f64,
         runs as f64 / elapsed.as_secs_f64()
     );

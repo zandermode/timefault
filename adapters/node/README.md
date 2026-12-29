@@ -1,6 +1,7 @@
 # timefault-node
 
-Zero-dependency ESM virtual clock adapter for Node.js (18+).
+Zero-dependency ESM virtual clock adapter for Node.js (18+ for the base
+adapter; Node.js 22.15+ for `node:timers/promises` interception).
 
 ```js
 import { VirtualClock, installVirtualClock } from 'timefault-node';
@@ -29,9 +30,39 @@ uninstall();
 - `fitsInt32(ns)` / `overflowsInt32(ns)` — 2038 helpers.
 - `installVirtualClock(clock)` returns an `uninstall()` function.
 
+## `node:timers/promises` interception
+
+Node.js 22.15+ ships `module.registerHooks`, which lets an ESM loader hook
+redirect the builtin `node:timers/promises` (and `timers/promises`) module to a
+virtual-clock implementation. Register the hook before your entry point:
+
+```bash
+node --import timefault-node/register app.js
+```
+
+When `TIMEFAULT_WALL_TIME` is set in the environment (as the TimeFault runner
+does), the hook also installs a `VirtualClock` at that wall time so
+`setTimeout`, `setInterval`, `setImmediate`, `scheduler.wait` and
+`scheduler.yield` from `node:timers/promises` resolve on virtual time:
+
+```js
+import { setTimeout as sleep } from 'node:timers/promises';
+import { VirtualClock, installVirtualClock } from 'timefault-node';
+
+const clock = new VirtualClock({ wallTime: 1_800_000_000_000 });
+installVirtualClock(clock);
+const p = sleep(1000, 'done');
+clock.advance(1000);          // resolves the promise at the virtual due instant
+console.log(await p);         // 'done'
+```
+
+Without the loader hook the builtin module is untouched. The hook requires
+Node.js >= 22.15; on older versions `register.js` throws a clear error.
+
 ## Honest limitations
 
-- `node:timers/promises` is not intercepted.
+- `node:timers/promises` interception requires `--import timefault-node/register`
+  and Node.js >= 22.15; it is not active by default.
 - Worker threads, native addons and `process.hrtime` internals in other
   modules are not intercepted.
 - `Date()` called without `new` is not supported (returns a real-time string).

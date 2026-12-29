@@ -5,18 +5,38 @@
   "description": "A temporal fault-injection scenario. TimeFault validates scenarios semantically in the engine; this schema drives editor autocomplete and external validators.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "scenario", "environment", "steps"],
+  "required": [
+    "schema_version",
+    "scenario",
+    "environment",
+    "steps"
+  ],
   "properties": {
-    "schema_version": { "const": "1.0" },
-    "scenario": { "$ref": "#/$defs/scenarioMeta" },
-    "environment": { "$ref": "#/$defs/environment" },
-    "clock": { "$ref": "#/$defs/clockConfig" },
-    "scheduler": { "$ref": "#/$defs/schedulerConfig" },
+    "schema_version": {
+      "const": "1.0"
+    },
+    "scenario": {
+      "$ref": "#/$defs/scenarioMeta"
+    },
+    "environment": {
+      "$ref": "#/$defs/environment"
+    },
+    "clock": {
+      "$ref": "#/$defs/clockConfig"
+    },
+    "scheduler": {
+      "$ref": "#/$defs/schedulerConfig"
+    },
     "steps": {
       "type": "array",
       "minItems": 1,
       "maxItems": 10000,
-      "items": { "$ref": "#/$defs/step" }
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    },
+    "cluster": {
+      "$ref": "#/$defs/clusterConfig"
     }
   },
   "$defs": {
@@ -65,154 +85,1053 @@
     "scenarioMeta": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "category"],
+      "required": [
+        "id",
+        "name",
+        "category"
+      ],
       "properties": {
-        "id": { "type": "string", "pattern": "^[a-z0-9_-]{1,64}$" },
-        "name": { "type": "string", "minLength": 1 },
-        "description": { "type": "string" },
-        "category": { "enum": ["calendar", "timezone", "clock", "scheduler", "distributed", "security", "system"] },
-        "version": { "type": "string", "default": "1.0.0" },
-        "tags": { "type": "array", "items": { "type": "string" } },
-        "runtime_requirements": { "type": "array", "items": { "$ref": "#/$defs/capability" }, "uniqueItems": true },
-        "timeout": { "$ref": "#/$defs/nonNegativeDuration" },
-        "seed": { "type": "integer", "minimum": 0 }
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,64}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "category": {
+          "enum": [
+            "calendar",
+            "timezone",
+            "clock",
+            "scheduler",
+            "distributed",
+            "security",
+            "system"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "default": "1.0.0"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "runtime_requirements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/capability"
+          },
+          "uniqueItems": true
+        },
+        "timeout": {
+          "$ref": "#/$defs/nonNegativeDuration"
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "environment": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["timezone", "start"],
+      "required": [
+        "timezone",
+        "start"
+      ],
       "properties": {
-        "timezone": { "$ref": "#/$defs/timezone" },
-        "start": { "$ref": "#/$defs/rfc3339" },
-        "monotonic_start": { "$ref": "#/$defs/nonNegativeDuration" }
+        "timezone": {
+          "$ref": "#/$defs/timezone"
+        },
+        "start": {
+          "$ref": "#/$defs/rfc3339"
+        },
+        "monotonic_start": {
+          "$ref": "#/$defs/nonNegativeDuration"
+        }
       }
     },
     "clockConfig": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "wall_clock": { "enum": ["virtual", "system"], "default": "virtual" },
-        "monotonic_clock": { "enum": ["virtual", "system"], "default": "virtual" }
+        "wall_clock": {
+          "enum": [
+            "virtual",
+            "system"
+          ],
+          "default": "virtual"
+        },
+        "monotonic_clock": {
+          "enum": [
+            "virtual",
+            "system"
+          ],
+          "default": "virtual"
+        }
       }
     },
     "step": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["assertions"],
+      "required": [
+        "assertions"
+      ],
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
-        "after": { "$ref": "#/$defs/nonNegativeDuration" },
-        "description": { "type": "string" },
-        "wall_clock": { "$ref": "#/$defs/wallAction" },
-        "monotonic_clock": { "$ref": "#/$defs/monoAction" },
-        "assertions": { "type": "array", "items": { "$ref": "#/$defs/assertion" } }
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "after": {
+          "$ref": "#/$defs/nonNegativeDuration"
+        },
+        "description": {
+          "type": "string"
+        },
+        "wall_clock": {
+          "$ref": "#/$defs/wallAction"
+        },
+        "monotonic_clock": {
+          "$ref": "#/$defs/monoAction"
+        },
+        "assertions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assertion"
+          }
+        },
+        "cluster": {
+          "$ref": "#/$defs/clusterAction"
+        }
       }
     },
     "wallAction": {
       "type": "object",
-      "required": ["action"],
-      "additionalProperties": false,
-      "properties": { "action": { "type": "string" } },
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      },
       "oneOf": [
-        { "properties": { "action": { "const": "advance" }, "duration": { "$ref": "#/$defs/nonNegativeDuration" } }, "required": ["action", "duration"] },
-        { "properties": { "action": { "const": "rewind" }, "duration": { "$ref": "#/$defs/nonNegativeDuration" } }, "required": ["action", "duration"] },
-        { "properties": { "action": { "const": "jump" }, "duration": { "$ref": "#/$defs/duration" } }, "required": ["action", "duration"] },
-        { "properties": { "action": { "const": "set" }, "to": { "$ref": "#/$defs/rfc3339" } }, "required": ["action", "to"] },
-        { "properties": { "action": { "const": "freeze" } }, "required": ["action"] },
-        { "properties": { "action": { "const": "unfreeze" } }, "required": ["action"] },
-        { "properties": { "action": { "const": "rate" }, "rate": { "type": "number", "minimum": 0 } }, "required": ["action", "rate"] },
-        { "properties": { "action": { "const": "drift" }, "drift_ppm": { "type": "integer", "minimum": -999999, "maximum": 1000000 } }, "required": ["action", "drift_ppm"] },
-        { "properties": { "action": { "const": "tick" }, "real": { "$ref": "#/$defs/nonNegativeDuration" } }, "required": ["action", "real"] },
-        { "properties": { "action": { "const": "ntp_offset" }, "offset": { "$ref": "#/$defs/duration" } }, "required": ["action", "offset"] },
-        { "properties": { "action": { "const": "sync_delay" }, "duration": { "$ref": "#/$defs/nonNegativeDuration" } }, "required": ["action", "duration"] }
+        {
+          "properties": {
+            "action": {
+              "const": "advance"
+            },
+            "duration": {
+              "$ref": "#/$defs/nonNegativeDuration"
+            }
+          },
+          "required": [
+            "action",
+            "duration"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "rewind"
+            },
+            "duration": {
+              "$ref": "#/$defs/nonNegativeDuration"
+            }
+          },
+          "required": [
+            "action",
+            "duration"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "jump"
+            },
+            "duration": {
+              "$ref": "#/$defs/duration"
+            }
+          },
+          "required": [
+            "action",
+            "duration"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "set"
+            },
+            "to": {
+              "$ref": "#/$defs/rfc3339"
+            }
+          },
+          "required": [
+            "action",
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "freeze"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "unfreeze"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "rate"
+            },
+            "rate": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "action",
+            "rate"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "drift"
+            },
+            "drift_ppm": {
+              "type": "integer",
+              "minimum": -999999,
+              "maximum": 1000000
+            }
+          },
+          "required": [
+            "action",
+            "drift_ppm"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "tick"
+            },
+            "real": {
+              "$ref": "#/$defs/nonNegativeDuration"
+            }
+          },
+          "required": [
+            "action",
+            "real"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "ntp_offset"
+            },
+            "offset": {
+              "$ref": "#/$defs/duration"
+            }
+          },
+          "required": [
+            "action",
+            "offset"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "sync_delay"
+            },
+            "duration": {
+              "$ref": "#/$defs/nonNegativeDuration"
+            }
+          },
+          "required": [
+            "action",
+            "duration"
+          ],
+          "additionalProperties": false
+        }
       ]
     },
     "monoAction": {
       "type": "object",
-      "required": ["action"],
-      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
       "oneOf": [
-        { "properties": { "action": { "const": "advance" }, "duration": { "$ref": "#/$defs/nonNegativeDuration" } }, "required": ["action", "duration"] },
-        { "properties": { "action": { "const": "freeze" } }, "required": ["action"] },
-        { "properties": { "action": { "const": "unfreeze" } }, "required": ["action"] }
+        {
+          "properties": {
+            "action": {
+              "const": "advance"
+            },
+            "duration": {
+              "$ref": "#/$defs/nonNegativeDuration"
+            }
+          },
+          "required": [
+            "action",
+            "duration"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "freeze"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "unfreeze"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        }
       ]
     },
     "assertion": {
       "type": "object",
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "additionalProperties": false,
       "properties": {
         "type": {
           "enum": [
-            "local_time_valid", "local_time", "local_time_is", "timezone_offset", "utc_time",
-            "unix_timestamp", "unix_timestamp_fits_32_bit_signed", "unix_timestamp_overflows_32_bit_signed",
-            "weekday", "is_leap_year", "days_in_month", "local_resolution",
-            "monotonic_non_decreasing", "monotonic_equals", "monotonic_at_least",
-            "wall_before", "wall_after", "clock_frozen", "rate_equals", "drift_equals",
-            "scheduler_executions", "scheduler_attempts", "scheduler_no_duplicates", "scheduler_max_executions"
+            "local_time_valid",
+            "local_time",
+            "local_time_is",
+            "timezone_offset",
+            "utc_time",
+            "unix_timestamp",
+            "unix_timestamp_fits_32_bit_signed",
+            "unix_timestamp_overflows_32_bit_signed",
+            "weekday",
+            "is_leap_year",
+            "days_in_month",
+            "local_resolution",
+            "monotonic_non_decreasing",
+            "monotonic_equals",
+            "monotonic_at_least",
+            "wall_before",
+            "wall_after",
+            "clock_frozen",
+            "rate_equals",
+            "drift_equals",
+            "scheduler_executions",
+            "scheduler_attempts",
+            "scheduler_no_duplicates",
+            "scheduler_max_executions",
+            "node_wall",
+            "node_skew_at_most",
+            "node_skew_at_least",
+            "cluster_max_skew_at_most"
           ]
         },
-        "timezone": { "$ref": "#/$defs/timezone" },
-        "local": { "$ref": "#/$defs/localDateTime" },
+        "timezone": {
+          "$ref": "#/$defs/timezone"
+        },
+        "local": {
+          "$ref": "#/$defs/localDateTime"
+        },
         "expected": {},
-        "job": { "type": "string", "minLength": 1 },
-        "max": { "type": "integer", "minimum": 0 },
-        "drift_ppm": { "type": "integer" }
+        "job": {
+          "type": "string",
+          "minLength": 1
+        },
+        "max": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "$ref": "#/$defs/nonNegativeDuration"
+            }
+          ]
+        },
+        "drift_ppm": {
+          "type": "integer"
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1
+        },
+        "min": {
+          "$ref": "#/$defs/duration"
+        }
       },
       "allOf": [
-        { "if": { "properties": { "type": { "enum": ["local_time", "local_time_is"] } } }, "then": { "required": ["expected"], "properties": { "expected": { "$ref": "#/$defs/localDateTime" } } } },
-        { "if": { "properties": { "type": { "const": "local_time_is" } } }, "then": { "required": ["timezone"] } },
-        { "if": { "properties": { "type": { "const": "timezone_offset" } } }, "then": { "required": ["expected"], "properties": { "expected": { "$ref": "#/$defs/offset" } } } },
-        { "if": { "properties": { "type": { "enum": ["utc_time", "wall_before", "wall_after"] } } }, "then": { "required": ["expected"], "properties": { "expected": { "$ref": "#/$defs/rfc3339" } } } },
-        { "if": { "properties": { "type": { "const": "unix_timestamp" } } }, "then": { "required": ["expected"], "properties": { "expected": { "type": "integer" } } } },
-        { "if": { "properties": { "type": { "const": "weekday" } } }, "then": { "required": ["expected"], "properties": { "expected": { "enum": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] } } } },
-        { "if": { "properties": { "type": { "const": "is_leap_year" } } }, "then": { "required": ["expected"], "properties": { "expected": { "type": "boolean" } } } },
-        { "if": { "properties": { "type": { "const": "days_in_month" } } }, "then": { "required": ["expected"], "properties": { "expected": { "type": "integer", "minimum": 1, "maximum": 31 } } } },
-        { "if": { "properties": { "type": { "const": "local_resolution" } } }, "then": { "required": ["local", "expected"], "properties": { "expected": { "enum": ["unique", "ambiguous", "nonexistent"] } } } },
-        { "if": { "properties": { "type": { "enum": ["monotonic_equals", "monotonic_at_least"] } } }, "then": { "required": ["expected"], "properties": { "expected": { "$ref": "#/$defs/nonNegativeDuration" } } } },
-        { "if": { "properties": { "type": { "const": "clock_frozen" } } }, "then": { "required": ["expected"], "properties": { "expected": { "type": "boolean" } } } },
-        { "if": { "properties": { "type": { "const": "rate_equals" } } }, "then": { "required": ["expected"], "properties": { "expected": { "type": "number" } } } },
-        { "if": { "properties": { "type": { "const": "drift_equals" } } }, "then": { "required": ["drift_ppm"], "properties": { "drift_ppm": { "type": "integer" } } } },
-        { "if": { "properties": { "type": { "enum": ["scheduler_executions", "scheduler_attempts"] } } }, "then": { "required": ["job", "expected"], "properties": { "expected": { "type": "integer", "minimum": 0 } } } },
-        { "if": { "properties": { "type": { "const": "scheduler_max_executions" } } }, "then": { "required": ["job", "max"] } }
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "local_time",
+                  "local_time_is"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "$ref": "#/$defs/localDateTime"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "local_time_is"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "timezone"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "timezone_offset"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "$ref": "#/$defs/offset"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "utc_time",
+                  "wall_before",
+                  "wall_after"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "$ref": "#/$defs/rfc3339"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "unix_timestamp"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "weekday"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "enum": [
+                  "Monday",
+                  "Tuesday",
+                  "Wednesday",
+                  "Thursday",
+                  "Friday",
+                  "Saturday",
+                  "Sunday"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "is_leap_year"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "days_in_month"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 31
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "local_resolution"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "local",
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "enum": [
+                  "unique",
+                  "ambiguous",
+                  "nonexistent"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "monotonic_equals",
+                  "monotonic_at_least"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "$ref": "#/$defs/nonNegativeDuration"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "clock_frozen"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "rate_equals"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "drift_equals"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "drift_ppm"
+            ],
+            "properties": {
+              "drift_ppm": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "scheduler_executions",
+                  "scheduler_attempts"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "job",
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "scheduler_max_executions"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "job",
+              "max"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "node_wall"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "node",
+              "expected"
+            ],
+            "properties": {
+              "expected": {
+                "$ref": "#/$defs/rfc3339"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "node_skew_at_most"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "node",
+              "max"
+            ],
+            "properties": {
+              "max": {
+                "$ref": "#/$defs/nonNegativeDuration"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "node_skew_at_least"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "node",
+              "min"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "cluster_max_skew_at_most"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "max"
+            ],
+            "properties": {
+              "max": {
+                "$ref": "#/$defs/nonNegativeDuration"
+              }
+            }
+          }
+        }
       ]
     },
     "schedulerConfig": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean", "default": true },
-        "jobs": { "type": "array", "items": { "$ref": "#/$defs/job" } }
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "jobs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/job"
+          }
+        }
       },
-      "required": ["jobs"]
+      "required": [
+        "jobs"
+      ]
     },
     "job": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "schedule"],
+      "required": [
+        "id",
+        "schedule"
+      ],
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
-        "description": { "type": "string" },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
         "schedule": {
           "type": "object",
-          "required": ["kind"],
+          "required": [
+            "kind"
+          ],
           "additionalProperties": false,
           "properties": {
-            "kind": { "enum": ["cron", "interval", "delay"] },
-            "expr": { "type": "string" },
-            "timezone": { "$ref": "#/$defs/timezone" },
-            "every": { "$ref": "#/$defs/nonNegativeDuration" },
-            "delay": { "$ref": "#/$defs/nonNegativeDuration" }
+            "kind": {
+              "enum": [
+                "cron",
+                "interval",
+                "delay"
+              ]
+            },
+            "expr": {
+              "type": "string"
+            },
+            "timezone": {
+              "$ref": "#/$defs/timezone"
+            },
+            "every": {
+              "$ref": "#/$defs/nonNegativeDuration"
+            },
+            "delay": {
+              "$ref": "#/$defs/nonNegativeDuration"
+            }
           }
         },
-        "retries": { "type": "integer", "minimum": 0, "default": 0 },
-        "retry_delay": { "$ref": "#/$defs/nonNegativeDuration" },
-        "fail_first": { "type": "integer", "minimum": 0, "default": 0 },
-        "expire_after": { "$ref": "#/$defs/nonNegativeDuration" },
-        "duration": { "$ref": "#/$defs/nonNegativeDuration" },
-        "timeout": { "$ref": "#/$defs/nonNegativeDuration" }
+        "retries": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "retry_delay": {
+          "$ref": "#/$defs/nonNegativeDuration"
+        },
+        "fail_first": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "expire_after": {
+          "$ref": "#/$defs/nonNegativeDuration"
+        },
+        "duration": {
+          "$ref": "#/$defs/nonNegativeDuration"
+        },
+        "timeout": {
+          "$ref": "#/$defs/nonNegativeDuration"
+        }
       }
+    },
+    "clusterConfig": {
+      "type": "object",
+      "description": "Optional multi-node cluster simulation. Each node owns an independent virtual wall and monotonic clock; true time is the cluster reference and skew is node wall minus true time.",
+      "additionalProperties": false,
+      "required": [
+        "nodes"
+      ],
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/nodeSpec"
+          }
+        }
+      }
+    },
+    "nodeSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+        },
+        "offset": {
+          "$ref": "#/$defs/duration"
+        },
+        "drift_ppm": {
+          "type": "integer",
+          "minimum": -999999,
+          "maximum": 1000000,
+          "default": 0
+        },
+        "rate": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1.0
+        }
+      }
+    },
+    "clusterAction": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "type": "string"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "action": {
+              "const": "jump"
+            },
+            "node": {
+              "type": "string"
+            },
+            "duration": {
+              "$ref": "#/$defs/duration"
+            }
+          },
+          "required": [
+            "action",
+            "node",
+            "duration"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "ntp_sync"
+            },
+            "node": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "drift"
+            },
+            "node": {
+              "type": "string"
+            },
+            "drift_ppm": {
+              "type": "integer",
+              "minimum": -999999,
+              "maximum": 1000000
+            }
+          },
+          "required": [
+            "action",
+            "node",
+            "drift_ppm"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "rate"
+            },
+            "node": {
+              "type": "string"
+            },
+            "rate": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "action",
+            "node",
+            "rate"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "freeze"
+            },
+            "node": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "node"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "action": {
+              "const": "unfreeze"
+            },
+            "node": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "node"
+          ],
+          "additionalProperties": false
+        }
+      ]
     }
   }
 }

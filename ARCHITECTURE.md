@@ -12,13 +12,14 @@ clock.
 | `timefault-core` | Error codes (`TF-Exxxx`), exit-code mapping, `Capability` enum, `CapabilityMatrix` |
 | `timefault-clock` | `Clock` trait, `VirtualClock` (wall + monotonic + rate/drift + audit log), read-only `SystemClock` |
 | `timefault-timezone` | IANA resolution (`Unique` / `Ambiguous` / `Nonexistent`), offsets, calendar helpers (leap years, ISO week, month/quarter ends) |
-| `timefault-scenario` | Scenario model, strict YAML/JSON parser, semantic validator, duration parser, 5-field cron evaluator, embedded built-in library |
+| `timefault-scenario` | Scenario model, strict YAML/JSON parser, semantic validator (incl. cluster blocks), duration parser, 5-field cron evaluator, embedded built-in library |
 | `timefault-scheduler` | `TimerQueue` (O(log n) ordered maps, explicit wall/monotonic domain), `VClock` handle, `SchedulerSim` (cron/interval/delay, retry, timeout, expiry, dedup) |
+| `timefault-distributed` | `ClusterSim`: per-node virtual wall/monotonic clocks, true-time reference, skew computation, cluster actions (jump, NTP sync, drift, rate, freeze), node snapshots |
 | `timefault-runtime` | Adapter descriptors + honest capability matrices, executable detection, supervised command runner (timeout, env isolation, output capture) |
 | `timefault-runner` | Scenario execution, event log, assertion evaluation, run record (`RunRecord`) |
-| `timefault-report` | `.timefault/` run store + JSON / Markdown / JUnit XML / HTML renderers |
+| `timefault-report` | Run store (SQLite via bundled `rusqlite` by default; JSON files with `--no-default-features`) + JSON / Markdown / JUnit XML / HTML renderers + static dashboard export |
 | `timefault-replay` | Deterministic replay: re-execute scenario, compare event-stream digest, event window |
-| `timefault-sdk` | Rust adapter SDK: `VClock`, `VirtualRuntime`, re-exports |
+| `timefault-sdk` | Rust adapter SDK: `VClock`, `VirtualRuntime`, re-exports; optional `tokio_bridge::TokioBridge` behind feature `tokio` |
 | `timefault-cli` | `timefault` binary (clap) |
 | `benchmarks` | Micro-benchmark binary (not published) |
 
@@ -52,19 +53,26 @@ clock.
    against the adapter matrix. Missing capabilities → `unsupported` run record,
    exit code 3, no test command executed.
 3. Create `VirtualClock` at `environment.start` with optional
-   `monotonic_start`, and `SchedulerSim` if a scheduler block is enabled.
+   `monotonic_start`, `SchedulerSim` if a scheduler block is enabled, and
+   `ClusterSim` if a `cluster` block is defined (each node owns its own
+   `VirtualClock`; true time is the cluster reference).
 4. For each step (document order):
-   - advance virtual time by `after` (`advance_wall`), notify scheduler;
-   - apply `wall_clock` / `monotonic_clock` actions, notify scheduler;
-   - evaluate assertions against the current snapshot, clock history and
-     scheduler simulation;
+   - advance virtual time by `after` (`advance_wall`), notify scheduler and
+     advance every cluster node by the same real elapsed time;
+   - apply `wall_clock` / `monotonic_clock` / `cluster` actions, notify
+     scheduler;
+   - evaluate assertions against the current snapshot, clock history,
+     scheduler simulation and cluster state;
    - record an event for every advance, action and assertion.
 5. If a user command was given, write the protocol JSON and run the command
    with `TIMEFAULT_*` environment variables, a hard timeout, stdin closed, and
    ambient `TIMEFAULT_*` variables removed.
 6. Compute the SHA-256 digest of the canonical event stream and produce a
-   `RunRecord`; store it under `.timefault/runs/<run_id>.json` with the
-   scenario source next to it for replay.
+   `RunRecord` (including the final `cluster` node snapshot when present);
+   store it in `.timefault/timefault.db` (SQLite tables `runs`,
+   `scenario_sources`, `meta`) together with the scenario source for replay.
+   With `--no-default-features` the same API stores one JSON file per run
+   under `.timefault/runs/`.
 
 ## Scheduler simulation
 
@@ -80,13 +88,47 @@ clock.
 - Retries, timeouts, expiry and injected failures (`fail_first`) are evaluated
   per attempt and recorded for the report.
 
+## Cluster simulation
+
+`ClusterSim` models a small cluster deterministically in-process:
+
+- true time starts at `environment.start` and advances with every `after`;
+- each node has an independent `VirtualClock` with an initial signed wall
+  offset, a rate multiplier and persistent ppm drift; advancing real time
+  ticks each node's clock by the scaled amount (frozen nodes stay still);
+- `jump` moves one node's wall clock only; `ntp_sync` (per node or all nodes)
+  steps wall time to true time and leaves monotonic clocks untouched;
+- skew is `node wall - true time`; the final node snapshot is stored in the
+  run record and rendered in Markdown, HTML and the dashboard.
+
+The simulation is an engine model only: no sockets, partitions or consensus
+protocol are involved, and the host clock is never touched.
+
 ## Adapters
 
 Process-level adapters receive the scenario's final virtual state through
 environment variables and an optional protocol JSON file. They are ordinary
-packages (`adapters/python/timefault-python`, `adapters/python/pytest-timefault`,
-`adapters/node`) with their own test suites. The engine never imports or
-executes adapter code implicitly.
+packages with their own test suites:
+
+- `adapters/python/timefault-python` + `adapters/python/pytest-timefault`
+  (explicit clock, pure-Python patching, asyncio loop patching, optional
+  `time-machine` backend);
+- `adapters/node` (`Date`/`performance`/`hrtime`/global timers and
+  `node:timers/promises` via `--import timefault-node/register`);
+- `adapters/java` (`com.timefault.VirtualClock extends java.time.Clock`);
+- `adapters/go` (`github.com/zandermode/timefault/adapters/go/timefault`);
+- `adapters/dotnet` (`TimeFault.VirtualTimeProvider : TimeProvider`);
+- `crates/timefault-sdk` (`VClock`, `TimerQueue`, `TokioBridge`).
+
+The engine never imports or executes adapter code implicitly.
+
+## Static dashboard
+
+`timefault dashboard --output <file>` loads the most recent runs from the
+store and writes one self-contained HTML file (inline CSS/JS, run records
+embedded as JSON, no network requests). It shows run list, overview, steps and
+assertions, event timeline, clock history, scheduler attempts, cluster state
+and command output.
 
 ## Determinism and replay
 

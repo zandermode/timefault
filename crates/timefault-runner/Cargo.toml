@@ -13,6 +13,7 @@ timefault-clock = { path = "../timefault-clock" }
 timefault-timezone = { path = "../timefault-timezone" }
 timefault-scenario = { path = "../timefault-scenario" }
 timefault-scheduler = { path = "../timefault-scheduler" }
+timefault-distributed = { path = "../timefault-distributed" }
 timefault-runtime = { path = "../timefault-runtime" }
 chrono = { workspace = true }
 chrono-tz = { workspace = true }

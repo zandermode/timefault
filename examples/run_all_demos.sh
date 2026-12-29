@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run demos A-E. Build the CLI first: cargo build --release -p timefault-cli
+# Run demos A-F. Build the CLI first: cargo build --release -p timefault-cli
 set -u
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
@@ -9,7 +9,11 @@ else
   TF="$ROOT/target/debug/timefault"
 fi
 case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) SEP=';' ;;
+  MINGW*|MSYS*|CYGWIN*)
+    # Convert to Windows-style paths so native python.exe sees valid entries.
+    ROOT="$(cygpath -m "$ROOT")"
+    SEP=';'
+    ;;
   *) SEP=':' ;;
 esac
 export PYTHONPATH="$ROOT/adapters/python/timefault-python${SEP}$ROOT/adapters/python/pytest-timefault${PYTHONPATH:+$SEP$PYTHONPATH}"
@@ -47,5 +51,11 @@ for i in 1 2 3; do
 done
 "$TF" run --scenario scenarios/scheduler/scheduler-retry.yaml --json >/dev/null
 "$TF" replay latest || status=1
+
+run_demo "F: Cluster skew and NTP resync (expected exit 0)" \
+  "$TF" run --scenario scenarios/distributed/clock-skew-cluster.yaml --no-store
+
+run_demo "F: NTP resync after jump and drift (expected exit 0)" \
+  "$TF" run --scenario scenarios/distributed/ntp-resync-after-jump.yaml --no-store
 
 exit $status

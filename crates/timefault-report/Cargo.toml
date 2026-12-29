@@ -16,3 +16,9 @@ timefault-scenario = { path = "../timefault-scenario" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 chrono = { workspace = true }
+rusqlite = { version = "0.32", features = ["bundled"], optional = true }
+
+[features]
+default = ["sqlite"]
+# SQLite-backed run store (`.timefault/timefault.db`, bundled SQLite).
+sqlite = ["dep:rusqlite"]

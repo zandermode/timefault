@@ -5,20 +5,56 @@
   "description": "One recorded time event in the deterministic event stream of a run.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["seq", "step", "at_wall", "at_monotonic_nanos", "kind", "detail"],
+  "required": [
+    "seq",
+    "step",
+    "at_wall",
+    "at_monotonic_nanos",
+    "kind",
+    "detail"
+  ],
   "properties": {
-    "seq": { "type": "integer", "minimum": 1 },
-    "step": { "type": ["string", "null"] },
-    "at_wall": { "type": "string", "format": "date-time" },
-    "at_monotonic_nanos": { "type": "integer", "minimum": 0 },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "step": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "at_wall": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "at_monotonic_nanos": {
+      "type": "integer",
+      "minimum": 0
+    },
     "kind": {
       "enum": [
-        "scenario_start", "step_advance",
-        "wall_advance", "wall_rewind", "wall_jump", "wall_set",
-        "freeze", "unfreeze", "rate", "drift", "tick",
-        "ntp_offset", "ntp_sync_delay",
-        "monotonic_advance", "monotonic_freeze", "monotonic_unfreeze",
-        "assertion", "command", "command_exit", "scenario_end"
+        "scenario_start",
+        "step_advance",
+        "wall_advance",
+        "wall_rewind",
+        "wall_jump",
+        "wall_set",
+        "freeze",
+        "unfreeze",
+        "rate",
+        "drift",
+        "tick",
+        "ntp_offset",
+        "ntp_sync_delay",
+        "monotonic_advance",
+        "monotonic_freeze",
+        "monotonic_unfreeze",
+        "cluster",
+        "assertion",
+        "command",
+        "command_exit",
+        "scenario_end"
       ]
     },
     "detail": {}

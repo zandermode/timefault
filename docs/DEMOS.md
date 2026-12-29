@@ -96,6 +96,21 @@ Expected: identical digests across the three runs; `replay latest` prints
 `event stream : MATCH (deterministic)` and the original/replayed digests are
 equal.
 
+## Demo F — Cluster clock skew, drift and NTP resync
+
+```bash
+timefault run --scenario scenarios/distributed/clock-skew-cluster.yaml
+timefault run --scenario scenarios/distributed/ntp-resync-after-jump.yaml
+timefault report latest --format markdown | sed -n '/Cluster Simulation/,/^$/p'
+timefault dashboard --output dashboard.html   # open dashboard.html in a browser
+```
+
+Expected: both scenarios `PASS` (18 and 14 assertions). The worker starts 5s
+fast with +10% drift and reaches 65s skew after 10 real minutes; NTP sync
+steps its wall clock back to true time without moving monotonic time, and a
+final cluster-wide sync brings max skew to zero. The Markdown report and the
+static dashboard show the final node table (wall, skew, monotonic, frozen).
+
 ## GitHub Actions
 
 See `.github/workflows/ci.yml` for the full test matrix and

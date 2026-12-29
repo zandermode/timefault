@@ -7,6 +7,7 @@
 | C | `python/token_demo` | `scenarios/security/token-expiration.yaml` | exit 1 — naive token service bug detected |
 | D | `python/y2038_demo` | `scenarios/system/unix-2038-boundary.yaml` | exit 0 — 4 tests pass |
 | E | (engine) | `scenarios/scheduler/scheduler-retry.yaml` | identical digests; replay MATCH |
+| F | (engine, distributed) | `scenarios/distributed/clock-skew-cluster.yaml`, `ntp-resync-after-jump.yaml` | exit 0 — 18 and 14 assertions pass; dashboard shows node table |
 
 Run everything: `bash examples/run_all_demos.sh`.
 Details: [docs/DEMOS.md](../docs/DEMOS.md).

@@ -1,0 +1,15 @@
+[package]
+name = "timefault-distributed"
+description = "Multi-node clock simulation for TimeFault: per-node skew, drift, jumps and NTP resynchronisation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+timefault-core = { path = "../timefault-core" }
+timefault-clock = { path = "../timefault-clock" }
+timefault-scenario = { path = "../timefault-scenario" }
+chrono = { workspace = true }
+serde = { workspace = true }

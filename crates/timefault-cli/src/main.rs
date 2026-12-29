@@ -5,7 +5,7 @@ use std::time::Duration;
 use clap::{Args, Parser, Subcommand};
 use timefault_core::{Capability, ErrorCode, Result, TimeFaultError};
 use timefault_replay::replay_run;
-use timefault_report::{render, ReportFormat, RunStore};
+use timefault_report::{render, render_dashboard, ReportFormat, RunStore};
 use timefault_runner::{engine_matrix, execute_scenario, RunOptions, RunRecord, RunStatus};
 use timefault_runtime::{all_adapters, find_adapter, AdapterStatus, CommandSpec};
 use timefault_scenario::{
@@ -61,6 +61,8 @@ enum Commands {
     Capabilities(CapabilitiesArgs),
     /// List recorded runs in the local store.
     Runs(RunsArgs),
+    /// Export a self-contained static HTML dashboard for recorded runs.
+    Dashboard(DashboardArgs),
 }
 
 #[derive(Args, Debug)]
@@ -157,6 +159,16 @@ struct CapabilitiesArgs {
 }
 
 #[derive(Args, Debug)]
+struct DashboardArgs {
+    /// Output HTML file (parent directories are created if needed).
+    #[arg(long, short, default_value = "timefault-dashboard.html")]
+    output: PathBuf,
+    /// Maximum number of most recent runs to include.
+    #[arg(long, default_value_t = 50)]
+    limit: usize,
+}
+
+#[derive(Args, Debug)]
 struct RunsArgs {
     /// Limit number of rows.
     #[arg(long, default_value_t = 20)]
@@ -207,6 +219,7 @@ fn dispatch(cli: &Cli) -> Result<i32> {
         },
         Commands::Capabilities(a) => cmd_capabilities(a, cli),
         Commands::Runs(a) => cmd_runs(a, cli),
+        Commands::Dashboard(a) => cmd_dashboard(a, cli),
     }
 }
 
@@ -1043,4 +1056,54 @@ impl ValueExt for std::result::Result<serde_json::Value, serde_json::Error> {
 #[allow(dead_code)]
 fn _touch(_: &dyn Fn(&str) -> Option<chrono::Duration>) {
     let _ = parse_duration;
+}
+
+// ---------------------------------------------------------------------------
+// dashboard
+// ---------------------------------------------------------------------------
+
+fn cmd_dashboard(a: &DashboardArgs, cli: &Cli) -> Result<i32> {
+    let st = store();
+    let summaries = st.list()?;
+    let mut records = Vec::new();
+    for summary in summaries.iter().take(a.limit) {
+        records.push(st.load(&summary.run_id)?);
+    }
+    let html = render_dashboard(&records);
+    if let Some(parent) = a.output.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|e| {
+                TimeFaultError::at(
+                    ErrorCode::Io,
+                    parent.display().to_string(),
+                    format!("cannot create dashboard directory: {e}"),
+                )
+            })?;
+        }
+    }
+    std::fs::write(&a.output, html).map_err(|e| {
+        TimeFaultError::at(
+            ErrorCode::Io,
+            a.output.display().to_string(),
+            format!("cannot write dashboard: {e}"),
+        )
+    })?;
+    if cli.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "output": a.output.display().to_string(),
+                "runs": records.len(),
+                "store_backend": st.backend(),
+            })
+        );
+    } else {
+        println!(
+            "Wrote dashboard for {} run(s) to {} (store backend: {})",
+            records.len(),
+            a.output.display(),
+            st.backend()
+        );
+    }
+    Ok(0)
 }

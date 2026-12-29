@@ -1,0 +1,108 @@
+schema_version: "1.0"
+scenario:
+  id: clock-skew-cluster
+  name: Cluster clock skew, drift and NTP resynchronisation
+  description: >-
+    Three-node cluster where worker starts 5s fast with +10% drift and cache
+    starts 3s slow. Skew is measured against cluster true time; NTP sync steps
+    node wall clocks back to true time without rewinding monotonic clocks.
+  category: distributed
+  version: 1.0.0
+  tags: [distributed, skew, ntp, drift]
+  runtime_requirements:
+    - wall_clock
+    - monotonic_clock
+    - clock_rate
+    - deterministic_replay
+  timeout: 30s
+  seed: 21
+environment:
+  timezone: UTC
+  start: "2027-01-01T00:00:00Z"
+cluster:
+  nodes:
+    - id: api
+    - id: worker
+      offset: 5s
+      drift_ppm: 100000
+    - id: cache
+      offset: -3s
+steps:
+  - id: initial-skew
+    description: Initial offsets put worker 5s ahead and cache 3s behind true time
+    assertions:
+      - type: node_skew_at_most
+        node: worker
+        max: 5s
+      - type: node_skew_at_least
+        node: worker
+        min: 5s
+      - type: node_skew_at_least
+        node: cache
+        min: -3s
+      - type: cluster_max_skew_at_most
+        max: 5s
+  - id: drift-grows
+    after: 10m
+    description: >-
+      After 10 real minutes the +10% drifting worker is 65s ahead
+      (5s offset + 60s drift); api stays on true time
+    assertions:
+      - type: node_skew_at_least
+        node: worker
+        min: 1m5s
+      - type: node_skew_at_most
+        node: worker
+        max: 1m5s
+      - type: node_wall
+        node: api
+        expected: "2027-01-01T00:10:00Z"
+      - type: node_wall
+        node: worker
+        expected: "2027-01-01T00:11:05Z"
+  - id: ntp-sync-worker
+    description: NTP sync steps worker's wall back to true time; cache remains skewed
+    cluster:
+      action: ntp_sync
+      node: worker
+    assertions:
+      - type: node_skew_at_most
+        node: worker
+        max: 0s
+      - type: node_wall
+        node: worker
+        expected: "2027-01-01T00:10:00Z"
+      - type: node_skew_at_least
+        node: cache
+        min: -3s
+  - id: drift-continues
+    after: 5m
+    description: >-
+      Drift continues after sync: 5 real minutes at +10% adds 30s; cache is
+      still 3s slow because it was never synced
+    assertions:
+      - type: node_wall
+        node: worker
+        expected: "2027-01-01T00:15:30Z"
+      - type: node_skew_at_most
+        node: worker
+        max: 30s
+      - type: node_skew_at_least
+        node: worker
+        min: 30s
+      - type: node_wall
+        node: cache
+        expected: "2027-01-01T00:14:57Z"
+      - type: node_wall
+        node: api
+        expected: "2027-01-01T00:15:00Z"
+  - id: ntp-sync-all
+    description: Syncing all nodes converges the cluster to zero skew
+    cluster:
+      action: ntp_sync
+    assertions:
+      - type: cluster_max_skew_at_most
+        max: 0s
+      - type: node_wall
+        node: cache
+        expected: "2027-01-01T00:15:00Z"

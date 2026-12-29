@@ -13,3 +13,14 @@ timefault-clock = { path = "../timefault-clock" }
 timefault-scheduler = { path = "../timefault-scheduler" }
 timefault-timezone = { path = "../timefault-timezone" }
 chrono = { workspace = true }
+tokio = { version = "1", features = ["time", "rt", "test-util"], optional = true }
+
+[features]
+default = []
+# Bridge between TimeFault's virtual clock and Tokio's paused clock
+# (`tokio::time::pause` / `advance` via Tokio's `test-util` feature).
+# See `timefault_sdk::tokio_bridge`.
+tokio = ["dep:tokio"]
+
+[dev-dependencies]
+tokio = { version = "1", features = ["time", "rt", "rt-multi-thread", "macros", "test-util"] }

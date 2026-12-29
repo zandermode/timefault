@@ -15,11 +15,13 @@ Options
 -------
 ``--timefault-now``     initial virtual wall time
 ``--timefault-tz``      IANA timezone used by ``clock.now_in()``
-``--timefault-patch``   try to enable the optional ``time-machine`` backend
-                        (fails the session loudly if time-machine is missing)
+``--timefault-patch``   patch ``time`` / ``datetime`` / asyncio loop time for the
+                        session. Bare flag uses the built-in pure-Python patcher;
+                        values: ``patch`` (default), ``time-machine`` (optional
+                        third-party package; fails loudly if missing), ``auto``.
 
-Known limitation: asyncio timers and C extensions that call the OS clock are
-not intercepted. See ``timefault adapters inspect python``.
+Known limitation: C extensions that call the OS clock are not intercepted.
+See ``timefault adapters inspect python``.
 """
 
 from __future__ import annotations
@@ -53,7 +55,21 @@ def pytest_addoption(parser):
         "--timefault-patch",
         action="store_true",
         default=False,
-        help="Patch time/datetime transparently via the optional time-machine package.",
+        help=(
+            "Patch time/datetime/asyncio loop time for the session using the "
+            "built-in pure-Python patcher."
+        ),
+    )
+    group.addoption(
+        "--timefault-patch-backend",
+        action="store",
+        default=None,
+        choices=["patch", "time-machine", "auto"],
+        help=(
+            "Backend for transparent patching (implies --timefault-patch): "
+            "`patch` (pure Python), `time-machine` (optional third-party package; "
+            "fails loudly if missing) or `auto` (prefer time-machine when installed)."
+        ),
     )
 
 
@@ -80,28 +96,32 @@ def _real_now() -> datetime:
     return datetime.now(dt_timezone.utc)
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="session", autouse=True)
 def _timefault_patch_state(request):
-    if not request.config.getoption("--timefault-patch"):
+    enabled = request.config.getoption("--timefault-patch")
+    backend = request.config.getoption("--timefault-patch-backend")
+    if not enabled and not backend:
         yield None
         return
+    backend = backend or "patch"
     clock = from_environment()
     if clock is None:
         now = request.config.getoption("--timefault-now")
         clock = Clock.from_rfc3339(now) if now else Clock(_real_now())
-    try:
-        import time_machine  # type: ignore  # noqa: F401
-    except ImportError as exc:  # pragma: no cover - depends on environment
+    from timefault_python import install
+
+    handle = install(clock, backend=backend)
+    if handle is None:
         pytest.fail(
-            "--timefault-patch requires the optional `time-machine` package "
-            "(pip install time-machine); nothing was patched",
+            "--timefault-patch=time-machine requires the optional `time-machine` package "
+            "(pip install time-machine) or use --timefault-patch (pure Python); nothing was patched",
             pytrace=False,
         )
-        raise exc
-    traveller = time_machine.travel(clock.now(), tick=False)
-    traveller.start()
-    yield traveller
-    traveller.stop()
+    yield handle
+    if hasattr(handle, "uninstall"):
+        handle.uninstall()
+    else:
+        handle.stop()
 
 
 @pytest.fixture

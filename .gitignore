@@ -1,5 +1,6 @@
 # Rust
 /target/
+**/target/
 **/*.rs.bk
 **/*.rs.swp
 
@@ -22,8 +23,14 @@ venv/
 build/
 *.egg
 
+# .NET
+bin/
+obj/
+*.user
+
 # TimeFault local state
 .timefault/
+timefault-dashboard.html
 *.db
 *.sqlite
 

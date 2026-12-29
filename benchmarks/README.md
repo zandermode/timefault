@@ -14,4 +14,4 @@ Benchmarks cover:
   `monotonic_now`, `rewind_wall`;
 - `TimerQueue` scheduling and firing 100,000 timers;
 - scenario parse + validate;
-- engine-only execution of all 20 built-in scenarios.
+- engine-only execution of all built-in scenarios (22 at the time of writing).

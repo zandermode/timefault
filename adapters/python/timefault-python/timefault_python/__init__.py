@@ -5,14 +5,15 @@ and monotonic domains.
 
 Honest scope
 ------------
-* ``Clock`` is an explicit virtual clock. Application code must read time from
-  it (dependency injection) for the clock to take effect.
-* ``install()`` optionally uses the third-party ``time-machine`` package, when
-  installed, to patch common ``time`` / ``datetime`` calls transparently. If
-  ``time-machine`` is missing, ``install()`` returns ``None`` and nothing is
-  patched silently.
-* asyncio event-loop timers and C extensions calling the OS clock directly are
-  **not** intercepted.
+* ``Clock`` is an explicit virtual clock. Application code can read time from
+  it directly (dependency injection), which is the most predictable mode.
+* ``install(clock)`` patches process-local ``time`` / ``datetime`` /
+  ``asyncio`` calls transparently with a pure-Python patcher (no third-party
+  dependency) and returns a handle with ``uninstall()``. ``backend="time-machine"``
+  optionally uses the third-party ``time-machine`` package when installed.
+* C extensions, native libraries, pre-bound ``from datetime import datetime``
+  names, and subprocesses calling the OS clock directly are **not**
+  intercepted. See ``timefault_python.patching`` for the full list.
 
 Environment protocol (set by ``timefault run -- <cmd>``)::
 
@@ -130,6 +131,10 @@ class Clock:
 
     def time(self) -> float:
         return self._wall_ns / NS_PER_SECOND
+
+    def now_unix_ns(self) -> int:
+        """Current wall time as integer nanoseconds since the Unix epoch."""
+        return self._wall_ns
 
     def monotonic(self) -> float:
         return self._mono_ns / NS_PER_SECOND
@@ -311,12 +316,19 @@ def from_environment(env: Optional[Dict[str, str]] = None) -> Optional[Clock]:
     )
 
 
-def install(clock: Optional[Clock] = None, *, use_time_machine: bool = True):
-    """Try to install transparent patching via the optional time-machine package.
+def install(clock: Optional[Clock] = None, *, backend: str = "patch"):
+    """Install transparent process-local patching for the virtual clock.
 
-    Returns the active time-machine traveller on success, or ``None`` when
-    time-machine is unavailable (in which case nothing is patched). Use the
-    returned clock directly for deterministic dependency injection.
+    ``backend``:
+
+    * ``"patch"`` (default) — pure-Python patching of ``time`` / ``datetime`` /
+      asyncio loop time via :mod:`timefault_python.patching`. Returns a
+      ``PatchHandle`` with ``uninstall()`` (also usable as a context manager).
+    * ``"time-machine"`` — use the optional third-party ``time-machine``
+      package. Returns the traveller on success or ``None`` when the package
+      is not installed (nothing is patched in that case).
+    * ``"auto"`` — use ``time-machine`` when importable, otherwise the
+      pure-Python patcher.
     """
     clock = clock or from_environment()
     if clock is None:
@@ -324,12 +336,18 @@ def install(clock: Optional[Clock] = None, *, use_time_machine: bool = True):
             "no TIMEFAULT_WALL_TIME in the environment and no clock given; "
             "run inside `timefault run -- <cmd>` or pass Clock(...)"
         )
-    if not use_time_machine:
-        return None
-    try:
-        import time_machine  # type: ignore
-    except ImportError:
-        return None
-    traveller = time_machine.travel(clock.now(), tick=False)
-    traveller.start()
-    return traveller
+    if backend not in ("patch", "time-machine", "auto"):
+        raise ValueError(f"unknown patch backend `{backend}`; use patch, time-machine or auto")
+    if backend in ("time-machine", "auto"):
+        try:
+            import time_machine  # type: ignore
+        except ImportError:
+            if backend == "time-machine":
+                return None
+        else:
+            traveller = time_machine.travel(clock.now(), tick=False)
+            traveller.start()
+            return traveller
+    from .patching import patch as _patch
+
+    return _patch(clock)

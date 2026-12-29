@@ -337,7 +337,10 @@ fn adapters_and_capabilities_commands() {
     let out = stdout(&o);
     assert!(out.contains("python"));
     assert!(out.contains("node"));
-    assert!(out.contains("planned"));
+    assert!(out.contains("java"));
+    assert!(out.contains("go"));
+    assert!(out.contains("dotnet"));
+    assert!(out.contains("implemented"));
 
     let o = run_in(&dir.path, &["adapters", "inspect", "python", "--json"]);
     assert!(o.status.success());
@@ -346,7 +349,20 @@ fn adapters_and_capabilities_commands() {
     assert_eq!(v["matrix"]["capabilities"]["wall_clock"]["supported"], true);
     assert_eq!(
         v["matrix"]["capabilities"]["async_timer"]["supported"],
-        false
+        true
+    );
+    assert_eq!(v["matrix"]["capabilities"]["scheduler"]["supported"], false);
+
+    let o = run_in(&dir.path, &["adapters", "inspect", "dotnet", "--json"]);
+    assert!(o.status.success());
+    let v: serde_json::Value = serde_json::from_str(&stdout(&o)).unwrap();
+    assert_eq!(
+        v["matrix"]["capabilities"]["async_timer"]["supported"],
+        true
+    );
+    assert_eq!(
+        v["matrix"]["capabilities"]["wall_clock_rollback"]["supported"],
+        true
     );
 
     let o = run_in(&dir.path, &["adapters", "inspect", "nope"]);
@@ -376,4 +392,72 @@ fn run_builtin_id_without_local_files() {
     assert!(stdout(&o).contains("PASS"));
     // No store written with --no-store.
     assert!(!dir.path.join(".timefault").exists());
+}
+
+#[test]
+fn dashboard_exports_static_html_for_recorded_runs() {
+    let dir = TempDir::new("dashboard");
+    // No runs yet: still writes a valid page with an empty run list.
+    let out_empty = dir.path.join("out").join("empty.html");
+    let o = run_in(
+        &dir.path,
+        &["dashboard", "--output", out_empty.to_str().unwrap()],
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    let empty = std::fs::read_to_string(&out_empty).unwrap();
+    assert!(empty.contains("<title>TimeFault Dashboard</title>"));
+    assert!(empty.contains("\"runs\":0") || empty.contains(">0</b>"));
+
+    // Record a passing distributed run and a failing run, then export.
+    let o = run_in(&dir.path, &["run", "--scenario", "clock-skew-cluster"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+    let o = run_in(
+        &dir.path,
+        &["run", "--scenario", "clock-skew-cluster", "--json"],
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+
+    let out = dir.path.join("out").join("index.html");
+    let o = run_in(
+        &dir.path,
+        &["dashboard", "--json", "--output", out.to_str().unwrap()],
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    let v: serde_json::Value = serde_json::from_str(&stdout(&o)).unwrap();
+    assert_eq!(v["runs"], 2);
+    assert_eq!(v["store_backend"], "sqlite");
+
+    let html = std::fs::read_to_string(&out).unwrap();
+    assert!(html.contains("TimeFault Dashboard"));
+    assert!(html.contains("clock-skew-cluster"));
+    assert!(html.contains("Cluster"));
+    // Self-contained: no external scripts or stylesheets.
+    assert!(!html.contains("http://"));
+    assert!(!html.contains("https://"));
+    assert!(!html.contains("<script src"));
+    assert!(!html.contains("<link "));
+    // Embedded JSON stays parseable and keeps the cluster report.
+    let start =
+        html.find("type=\"application/json\">").unwrap() + "type=\"application/json\">".len();
+    let end = html[start..].find("</script>").unwrap() + start;
+    let records: serde_json::Value = serde_json::from_str(&html[start..end]).unwrap();
+    assert_eq!(records.as_array().unwrap().len(), 2);
+    assert!(records[0]["cluster"]["nodes"].is_array());
+
+    // Limit is honoured.
+    let out1 = dir.path.join("out").join("one.html");
+    let o = run_in(
+        &dir.path,
+        &[
+            "dashboard",
+            "--json",
+            "--limit",
+            "1",
+            "--output",
+            out1.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    let v: serde_json::Value = serde_json::from_str(&stdout(&o)).unwrap();
+    assert_eq!(v["runs"], 1);
 }

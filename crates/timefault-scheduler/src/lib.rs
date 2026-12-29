@@ -248,6 +248,10 @@ impl VClock {
         self.clock.advance_wall(d)
     }
 
+    pub fn advance_monotonic(&self, d: Duration) -> Result<()> {
+        self.clock.advance_monotonic(d)
+    }
+
     pub fn rewind(&self, d: Duration) -> Result<()> {
         self.clock.rewind_wall(d)
     }
