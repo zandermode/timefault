@@ -927,7 +927,7 @@ mod tests {
 
     fn sample_record() -> RunRecord {
         let builtin = timefault_scenario::builtin_scenarios()
-            .into_iter()
+            .iter()
             .find(|b| b.id == "leap-year")
             .expect("leap-year builtin");
         let doc = timefault_scenario::load_scenario(builtin.yaml).expect("load scenario");
